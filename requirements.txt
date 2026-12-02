@@ -18,3 +18,4 @@ PyJWT==2.15.1
 python-multipart==0.0.33
 
 celery==5.7.0
+httpx==0.28.1

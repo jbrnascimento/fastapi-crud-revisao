@@ -8,3 +8,7 @@ class UserNotFoundError(Exception):
 
 class UserEmailAlreadyExistsError(Exception):
     pass
+
+
+class ConversationNotFoundError(Exception):
+    pass

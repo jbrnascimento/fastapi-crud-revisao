@@ -18,6 +18,9 @@ O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de
 - **pwdlib + Argon2** – proteção de senhas.
 - **Celery 5** – processamento de tarefas em segundo plano.
 - **RabbitMQ 4** – broker de mensagens.
+- **Ollama** – execução local de modelos de linguagem (LLM).
+- **Llama 3.2 3B** – modelo utilizado na funcionalidade de chat com IA.
+- **Server-Sent Events (SSE)** – transmissão incremental das respostas da IA.
 - **Docker e Docker Compose** – conteinerização e gerenciamento dos serviços.
 
 ## Funcionalidades
@@ -70,31 +73,51 @@ A função de demonstração implementada realiza uma operação de soma de dois
 - Separação lógica pelo schema `fastapi_crud`.
 - Migrações gerenciadas pelo Alembic.
 
+### 6. Chat com Inteligência Artificial
+
+Integração com Ollama para execução local de modelos de linguagem.
+
+- Utilização do modelo `llama3.2:3b`.
+- Comunicação assíncrona entre FastAPI e Ollama.
+- Transmissão incremental das respostas utilizando Server-Sent Events (SSE).
+- Criação e persistência de conversas no PostgreSQL.
+- Armazenamento do histórico de mensagens.
+- Consulta e exclusão de conversas.
+- Tratamento de erros na comunicação com o serviço de IA.
+
+O histórico das conversas é armazenado nas tabelas `conversations` e `messages`, no PostgreSQL.
+
+As respostas são transmitidas por eventos SSE, permitindo que o cliente receba os trechos gerados pela IA progressivamente.
+
 ## Arquitetura do projeto
 
 ```text
 fastapi_crud_revisao/
 ├── app/
-│   ├── __init__.py
 │   ├── core/
 │   │   ├── auth.py
 │   │   └── security.py
 │   ├── repositories/
 │   │   ├── __init__.py
+│   │   ├── conversation_repository.py
 │   │   ├── refresh_token_repository.py
 │   │   ├── task_repository.py
 │   │   └── user_repository.py
 │   ├── routers/
 │   │   ├── __init__.py
+│   │   ├── ai.py
 │   │   ├── auth.py
 │   │   ├── celery_tasks.py
 │   │   ├── tasks.py
 │   │   └── users.py
 │   ├── services/
 │   │   ├── __init__.py
+│   │   ├── conversation_service.py
 │   │   ├── exceptions.py
+│   │   ├── ollama_service.py
 │   │   ├── task_service.py
 │   │   └── user_service.py
+│   ├── __init__.py
 │   ├── celery_app.py
 │   ├── database.py
 │   ├── main.py
@@ -115,6 +138,7 @@ fastapi_crud_revisao/
 │   ├── conftest.py
 │   ├── test_app.py
 │   ├── test_auth.py
+│   ├── test_ollama_service.py
 │   └── test_security.py
 ├── .dockerignore
 ├── .gitignore
@@ -136,6 +160,10 @@ fastapi_crud_revisao/
 - **celery_app.py:** configura o processamento assíncrono.
 - **tasks.py:** contém as tarefas executadas pelo Celery.
 - **migrations:** contém as migrações do banco de dados.
+- **ollama_service.py:** realiza a comunicação com o Ollama e transmite as respostas do modelo.
+- **conversation_service.py:** concentra as regras de negócio relacionadas às conversas e mensagens.
+- **conversation_repository.py:** realiza as operações de acesso aos dados das conversas e mensagens.
+- **ai.py:** disponibiliza os endpoints de chat com Inteligência Artificial e gerenciamento de conversas.
 
 ## Endpoints
 
@@ -176,6 +204,24 @@ Todas as rotas de tarefas exigem autenticação JWT.
 | POST | `/background-tasks/somar` | Solicitar execução da soma |
 | GET | `/background-tasks/{task_id}` | Consultar execução e resultado |
 
+### Inteligência Artificial
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| POST | `/ai/chat` | Enviar mensagem e receber resposta da IA por SSE |
+| GET | `/ai/conversations` | Listar conversas do usuário autenticado |
+| GET | `/ai/conversations/{conversation_id}` | Consultar uma conversa e seu histórico |
+| GET | `/ai/conversations/{conversation_id}/messages` | Listar mensagens de uma conversa |
+| DELETE | `/ai/conversations/{conversation_id}` | Excluir uma conversa |
+
+O endpoint `/ai/chat` utiliza Server-Sent Events (SSE) para transmitir a resposta progressivamente.
+
+Os eventos utilizados são:
+
+- `token`: contém um trecho da resposta gerada pela IA.
+- `error`: informa uma falha durante a geração da resposta.
+- `done`: indica a conclusão bem-sucedida da resposta.
+
 ### Outros
 
 | Método | Endpoint | Descrição |
@@ -211,6 +257,15 @@ Configure as variáveis necessárias para:
 - Credenciais do RabbitMQ.
 - URL do broker Celery.
 - Backend de resultados do Celery.
+- URL de comunicação com o Ollama.
+- Nome do modelo de Inteligência Artificial.
+
+Para o Ollama, a configuração utilizada pela aplicação é:
+
+```env
+OLLAMA_BASE_URL=http://ollama:11434
+OLLAMA_MODEL=llama3.2:3b
+```
 
 Utilize credenciais próprias e fortes. Não compartilhe esse arquivo nem o envie ao GitHub.
 
@@ -232,16 +287,31 @@ O Docker Compose inicia os seguintes serviços:
 - PostgreSQL.
 - RabbitMQ.
 - Worker Celery.
+- Ollama (serviço de Inteligência Artificial).
 
 A API executa as migrações do Alembic antes de iniciar o servidor.
 
-### 5. Verificar os serviços
+### 5. Baixar o modelo de Inteligência Artificial
+
+Após iniciar os containers, execute:
+
+```bash
+docker exec -it fastapi_crud_ollama ollama pull llama3.2:3b
+```
+
+Esse comando baixa o modelo utilizado pela aplicação.
+
+O modelo fica armazenado no volume persistente `ollama_data`, não sendo necessário baixá-lo novamente quando o container for recriado.
+
+O primeiro download exige conexão com a internet.
+
+### 6. Verificar os serviços
 
 ```bash
 docker compose --env-file .env.docker ps
 ```
 
-Consultar os logs:
+Consultar os logs da API:
 
 ```bash
 docker compose --env-file .env.docker logs -f api
@@ -253,7 +323,13 @@ Para consultar o worker:
 docker compose --env-file .env.docker logs -f worker
 ```
 
-### 6. Acessar a documentação
+Para verificar os modelos instalados no Ollama:
+
+```bash
+docker exec -it fastapi_crud_ollama ollama list
+```
+
+### 7. Acessar a documentação
 
 Com os serviços em execução:
 
@@ -266,6 +342,8 @@ Com os serviços em execução:
 
 O projeto possui testes automatizados com pytest.
 
+Os testes abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama e transmissão das respostas utilizando SSE.
+
 Para executar os testes no ambiente Python local:
 
 ```bash
@@ -274,13 +352,13 @@ python -m pytest -v
 
 ## Considerações sobre segurança
 
-- Credenciais e chaves secretas devem ser fornecidas por variáveis
-  de ambiente.
+- Credenciais e chaves secretas devem ser fornecidas por variáveis de ambiente.
 - Arquivos `.env` e `.env.*` estão protegidos pelo `.gitignore`.
 - Senhas são armazenadas utilizando hash Argon2.
 - Refresh Tokens são armazenados como hash.
 - Operações sobre tarefas são vinculadas ao usuário autenticado.
+- As conversas e mensagens são associadas aos respectivos usuários.
 
 ## Objetivo do projeto
 
-Projeto desenvolvido para consolidar e demonstrar conhecimentos em desenvolvimento de APIs REST com Python, arquitetura em camadas, programação assíncrona, persistência de dados, autenticação e processamento distribuído de tarefas.
+Projeto desenvolvido para consolidar e demonstrar conhecimentos em desenvolvimento de APIs REST com Python, arquitetura em camadas, programação assíncrona, persistência de dados, autenticação, processamento distribuído de tarefas e integração com Inteligência Artificial executada localmente.

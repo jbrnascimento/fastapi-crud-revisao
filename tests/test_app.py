@@ -1496,3 +1496,135 @@ async def test_consultar_tarefa_revogada(client, monkeypatch):
         "result": None,
         "error": None,
     }
+
+
+@pytest.mark.anyio
+async def test_ai_chat_sse_success(ai_client, monkeypatch):
+    from app.routers import ai as ai_router
+
+    async def fake_generate_response(messages):
+        yield "Olá! "
+        yield "Como posso ajudar?"
+
+    monkeypatch.setattr(
+        ai_router,
+        "generate_response",
+        fake_generate_response,
+    )
+
+    response = await ai_client.post(
+        "/ai/chat",
+        json={"message": "Olá, IA!"},
+    )
+
+    assert response.status_code == 200
+
+    assert "text/event-stream" in response.headers["content-type"]
+
+    assert "event: token" in response.text
+    assert 'data: "Olá! "' in response.text
+    assert 'data: "Como posso ajudar?"' in response.text
+
+    assert "event: done" in response.text
+
+    conversation_id = response.headers["X-Conversation-ID"]
+
+    assert f'data: "{conversation_id}"' in response.text
+
+    messages_response = await ai_client.get(
+        f"/ai/conversations/{conversation_id}/messages"
+    )
+
+    assert messages_response.status_code == 200
+
+    messages = messages_response.json()
+
+    assert len(messages) == 2
+    assert messages[0]["role"] == "user"
+    assert messages[1]["role"] == "assistant"
+    assert messages[1]["content"] == "Olá! Como posso ajudar?"
+
+
+@pytest.mark.anyio
+async def test_ai_chat_sse_error_after_partial_response(
+    ai_client,
+    monkeypatch,
+):
+    from app.routers import ai as ai_router
+    from app.services.ollama_service import OllamaServiceError
+
+    async def fake_generate_response(messages):
+        yield "Resposta parcial"
+        raise OllamaServiceError("Erro simulado")
+
+    monkeypatch.setattr(
+        ai_router,
+        "generate_response",
+        fake_generate_response,
+    )
+
+    response = await ai_client.post(
+        "/ai/chat",
+        json={"message": "Teste de erro"},
+    )
+
+    assert response.status_code == 200
+
+    assert "event: token" in response.text
+    assert 'data: "Resposta parcial"' in response.text
+    assert "event: error" in response.text
+    assert "Não foi possível obter uma resposta da IA." in response.text
+
+    assert "event: done" not in response.text
+
+    conversation_id = response.headers["X-Conversation-ID"]
+
+    messages_response = await ai_client.get(
+        f"/ai/conversations/{conversation_id}/messages"
+    )
+
+    messages = messages_response.json()
+
+    assert len(messages) == 1
+    assert messages[0]["role"] == "user"
+
+
+@pytest.mark.anyio
+async def test_ai_chat_sse_error_without_response(
+    ai_client,
+    monkeypatch,
+):
+    from app.routers import ai as ai_router
+    from app.services.ollama_service import OllamaServiceError
+
+    async def fake_generate_response(messages):
+        raise OllamaServiceError("Erro simulado")
+        yield  # Mantém a função como geradora assíncrona.
+
+    monkeypatch.setattr(
+        ai_router,
+        "generate_response",
+        fake_generate_response,
+    )
+
+    response = await ai_client.post(
+        "/ai/chat",
+        json={"message": "Teste de erro inicial"},
+    )
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert "Não foi possível obter uma resposta da IA." in response.text
+    assert "event: token" not in response.text
+    assert "event: done" not in response.text
+
+    conversation_id = response.headers["X-Conversation-ID"]
+
+    messages_response = await ai_client.get(
+        f"/ai/conversations/{conversation_id}/messages"
+    )
+
+    messages = messages_response.json()
+
+    assert len(messages) == 1
+    assert messages[0]["role"] == "user"

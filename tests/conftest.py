@@ -153,3 +153,28 @@ async def authenticated_client(client, user):
     })
 
     return client
+
+
+
+@pytest.fixture
+async def ai_client(
+    authenticated_client,
+    test_session,
+    monkeypatch,
+):
+    from app.routers import ai as ai_router
+
+    AITestSessionLocal = async_sessionmaker(
+        bind=test_session.bind,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+
+    monkeypatch.setattr(
+        ai_router,
+        "SessionLocal",
+        AITestSessionLocal,
+    )
+
+    return authenticated_client

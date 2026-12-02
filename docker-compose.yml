@@ -27,6 +27,13 @@ services:
       retries: 10
     restart: unless-stopped
 
+  ollama:
+    image: ollama/ollama
+    container_name: fastapi_crud_ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
   api:
     build: .
     container_name: fastapi_crud_api
@@ -69,3 +76,4 @@ services:
 
 volumes:
   postgres_data:
+  ollama_data:

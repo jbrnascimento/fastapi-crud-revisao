@@ -8,6 +8,8 @@ from pydantic import (
     EmailStr,
 )
 
+from datetime import datetime
+
 def validate_title_value(value: str) -> str:
     value = value.strip()
 
@@ -34,7 +36,7 @@ class TaskPublic(TaskCreate):
     id: int
     user_id: int
     model_config = ConfigDict(from_attributes=True)
-    
+
 
 class TaskUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
@@ -53,7 +55,7 @@ class TaskUpdate(BaseModel):
     def validate_fields(self):
         if not self.model_fields_set:
             raise ValueError("Informe pelo menos um campo para atualizar")
-        
+
         if "title" in self.model_fields_set and self.title is None:
             raise ValueError("title não pode ser null")
 
@@ -135,4 +137,44 @@ class UserUpdate(BaseModel):
         return self
 
 class RefreshToken(BaseModel):
-    refresh_token: str = Field(min_length=1)    
+    refresh_token: str = Field(min_length=1)
+
+class AIChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    conversation_id: int | None = Field(default=None, ge=1)
+
+    @field_validator("message")
+    @classmethod
+    def validate_message(cls, value):
+        value = value.strip()
+
+        if not value:
+            raise ValueError("A mensagem não pode estar vazia")
+
+        return value
+
+
+class AIChatResponse(BaseModel):
+    response: str
+
+
+class ConversationPublic(BaseModel):
+    id: int
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class MessagePublic(BaseModel):
+    id: int
+    role: str
+    content: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ConversationDetail(ConversationPublic):
+    messages: list[MessagePublic]

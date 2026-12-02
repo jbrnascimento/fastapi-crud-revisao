@@ -6,7 +6,7 @@ from logging.config import fileConfig
 from alembic import context
 
 from app.database import engine
-from app.models import Base, Task, User, RefreshToken
+from app.models import Base, Task, User, RefreshToken, Conversation, Message
 
 
 config = context.config
@@ -40,7 +40,14 @@ def include_name(name, type_, parent_names):
         return name in (None, "fastapi_crud")
 
     if type_ == "table":
-        return name != "alembic_version"
+        return (
+            parent_names.get("schema_name") in (None, "fastapi_crud")
+            and name not in (
+                "alembic_version",
+                "celery_taskmeta",
+                "celery_tasksetmeta",
+            )
+        )
 
     return True
 
