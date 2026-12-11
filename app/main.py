@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.routers import tasks, users, auth, celery_tasks, ai
+from app.routers import tasks, users, auth, celery_tasks, ai, documents
 from app.services.exceptions import (
     TaskNotFoundError,
     ConversationNotFoundError,
@@ -37,6 +37,7 @@ app.include_router(users.router)
 app.include_router(auth.router)
 app.include_router(celery_tasks.router)
 app.include_router(ai.router)
+app.include_router(documents.router)
 
 
 @app.get("/")

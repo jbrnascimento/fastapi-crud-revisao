@@ -13,6 +13,25 @@ from sqlalchemy.ext.asyncio import (
 from app.database import settings, get_session
 from app.main import app
 from app.models import Base
+from app.routers import ai as ai_router
+
+
+@pytest.fixture
+def mock_rag_search(monkeypatch):
+    from app.routers import ai as ai_router
+
+    async def fake_search_similar_chunks(
+        session,
+        user_id,
+        query,
+    ):
+        return []
+
+    monkeypatch.setattr(
+        ai_router,
+        "search_similar_chunks",
+        fake_search_similar_chunks,
+    )
 
 
 @pytest.fixture(scope="session")
@@ -36,8 +55,12 @@ async def test_engine(anyio_backend):
     )
 
     async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
+        await connection.execute(
+            text("CREATE EXTENSION IF NOT EXISTS vector")
+        )
 
+        await connection.run_sync(Base.metadata.create_all)
+        
     yield engine
 
     async with engine.begin() as connection:
@@ -178,3 +201,27 @@ async def ai_client(
     )
 
     return authenticated_client
+
+
+@pytest.fixture
+def mock_rag_search(monkeypatch):
+    """
+    Substitui a busca RAG por uma lista vazia nos testes
+    que não precisam testar a recuperação de documentos.
+    """
+
+    from app.routers import ai as ai_router
+
+    async def fake_search_similar_chunks(
+        session,
+        user_id,
+        query,
+        limit=5,
+    ):
+        return []
+
+    monkeypatch.setattr(
+        ai_router,
+        "search_similar_chunks",
+        fake_search_similar_chunks,
+    )

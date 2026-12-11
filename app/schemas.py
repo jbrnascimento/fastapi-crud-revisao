@@ -178,3 +178,11 @@ class MessagePublic(BaseModel):
 
 class ConversationDetail(ConversationPublic):
     messages: list[MessagePublic]
+
+
+class DocumentPublic(BaseModel):
+    id: int
+    filename: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

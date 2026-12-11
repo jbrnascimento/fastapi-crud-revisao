@@ -8,7 +8,7 @@ celery_app = Celery(
     "fastapi_crud_revisao",
     broker=os.getenv(
         "CELERY_BROKER_URL",
-        "amqp://admin:admin123@localhost:5672//",
+        "amqp://guest:guest@localhost:5672//",
     ),
     include=["app.tasks"],
 )
@@ -21,7 +21,7 @@ celery_app.conf.update(
     enable_utc=True,
     result_backend=os.getenv(
         "CELERY_RESULT_BACKEND",
-        "db+postgresql://postgres:123456@localhost:5432/Treinamento",
+        "db+postgresql://localhost:5432/Treinamento",
     ),
     database_table_schemas={
         "task": "fastapi_crud",

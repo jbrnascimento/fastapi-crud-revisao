@@ -2,7 +2,7 @@
 services:
 
   postgres:
-    image: postgres:16
+    image: pgvector/pgvector:pg16
     container_name: fastapi_crud_postgres
     env_file:
       - .env.docker

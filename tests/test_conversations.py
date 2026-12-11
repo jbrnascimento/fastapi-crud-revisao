@@ -236,6 +236,7 @@ from app.routers import ai as ai_router
 async def test_chat_creates_conversation(
     ai_client,
     monkeypatch,
+    mock_rag_search,
 ):
     async def fake_generate_response(messages):
         yield "Olá! "
@@ -275,7 +276,7 @@ async def test_chat_creates_conversation(
 
 
 @pytest.mark.anyio
-async def test_chat_saves_user_and_assistant_messages(ai_client, monkeypatch):
+async def test_chat_saves_user_and_assistant_messages(ai_client, monkeypatch, mock_rag_search):
     from app.routers import ai as ai_router
 
     async def fake_generate_response(messages):
@@ -320,6 +321,7 @@ async def test_chat_continues_existing_conversation(
     test_session,
     user,
     monkeypatch,
+    mock_rag_search,
 ):
     from app.routers import ai as ai_router
 
@@ -454,7 +456,7 @@ async def test_chat_rejects_negative_conversation_id(ai_client):
 
 
 @pytest.mark.anyio
-async def test_chat_accepts_message_with_4000_characters(ai_client, monkeypatch):
+async def test_chat_accepts_message_with_4000_characters(ai_client, monkeypatch, mock_rag_search):
     from app.routers import ai as ai_router
 
     async def fake_generate_response(messages):
@@ -485,7 +487,7 @@ async def test_chat_rejects_message_with_4001_characters(ai_client):
 
 
 @pytest.mark.anyio
-async def test_chat_handles_ollama_error(ai_client, monkeypatch):
+async def test_chat_handles_ollama_error(ai_client, monkeypatch, mock_rag_search):
     from app.routers import ai as ai_router
 
     async def fake_generate_response(messages):
@@ -527,6 +529,7 @@ async def test_chat_handles_ollama_error(ai_client, monkeypatch):
 async def test_chat_handles_ollama_error_after_partial_response(
     ai_client,
     monkeypatch,
+    mock_rag_search,
 ):
     from app.routers import ai as ai_router
 

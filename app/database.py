@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     ollama_base_url: str = "http://ollama:11434"
     ollama_model: str = "llama3.2:3b"
+    ollama_embedding_model: str = "nomic-embed-text"
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -31,7 +32,7 @@ engine = create_async_engine(
     echo=True,
     connect_args={
         "server_settings": {
-            "search_path": "fastapi_crud"
+            "search_path": "fastapi_crud, public"
         }
     },
 )

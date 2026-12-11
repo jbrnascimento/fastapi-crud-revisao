@@ -19,6 +19,10 @@ from app.core.security import (
 from types import SimpleNamespace
 from app.routers import celery_tasks
 
+from app.routers import ai as ai_router
+from app.services.ollama_service import OllamaServiceError
+
+
 # =====================================================
 # TESTES DE CONEXÃO E ROTAS PÚBLICAS
 # =====================================================
@@ -1499,9 +1503,12 @@ async def test_consultar_tarefa_revogada(client, monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_ai_chat_sse_success(ai_client, monkeypatch):
-    from app.routers import ai as ai_router
-
+async def test_ai_chat_sse_success(
+    ai_client,
+    monkeypatch,
+    mock_rag_search,
+):
+  
     async def fake_generate_response(messages):
         yield "Olá! "
         yield "Como posso ajudar?"
@@ -1549,6 +1556,7 @@ async def test_ai_chat_sse_success(ai_client, monkeypatch):
 async def test_ai_chat_sse_error_after_partial_response(
     ai_client,
     monkeypatch,
+    mock_rag_search,
 ):
     from app.routers import ai as ai_router
     from app.services.ollama_service import OllamaServiceError
@@ -1593,10 +1601,9 @@ async def test_ai_chat_sse_error_after_partial_response(
 async def test_ai_chat_sse_error_without_response(
     ai_client,
     monkeypatch,
+    mock_rag_search,
 ):
-    from app.routers import ai as ai_router
-    from app.services.ollama_service import OllamaServiceError
-
+ 
     async def fake_generate_response(messages):
         raise OllamaServiceError("Erro simulado")
         yield  # Mantém a função como geradora assíncrona.
