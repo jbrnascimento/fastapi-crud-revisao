@@ -436,7 +436,7 @@ O frontend consome a API e oferece login, cadastro, gerenciamento de tarefas, ch
 docker compose up -d --build
 
 # 2. Com a .venv ativa, suba o frontend
-streamlit run frontend/Login.py
+python -m streamlit run frontend/Login.py
 ```
 
 - API: `http://localhost:8001` (documentação em `http://localhost:8001/docs`)
@@ -446,13 +446,13 @@ Por padrão o frontend chama `http://localhost:8001`. Para apontar para outro en
 
 ```powershell
 $env:API_URL = "http://localhost:8001"
-streamlit run frontend/Login.py
+python -m streamlit run frontend/Login.py
 ```
 
 Após o login, as páginas ficam no menu lateral: **Tarefas**, **Chat com IA** e **Documentos**.
 ## Testes
 
-O projeto possui testes automatizados com pytest (atualmente 170 testes).
+O projeto possui testes automatizados com pytest (atualmente 172 testes).
 
 Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários).
 
