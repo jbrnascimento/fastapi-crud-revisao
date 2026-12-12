@@ -1,5 +1,9 @@
 import pytest
+from sqlalchemy import select
 
+from app.models import Document
+from app.routers import documents as documents_router
+from app.services import conversation_service
 from app.services import document_service
 from app.services.document_service import (
     create_document,
@@ -115,3 +119,76 @@ async def test_search_with_many_chunks_stays_isolated(test_session, two_users):
 
     assert len(res_a) == 5
     assert {c.document_id for c in res_a} == {doc_a.id}    
+
+
+    from sqlalchemy import select
+
+
+async def test_upload_assigns_document_to_authenticated_user(
+    authenticated_client, user, test_session, monkeypatch
+):
+    monkeypatch.setattr(
+        documents_router,
+        "extract_text_from_pdf",
+        lambda path: [{"page_number": 1, "text": "conteúdo do documento"}],
+    )
+    monkeypatch.setattr(
+        documents_router,
+        "split_into_chunks",
+        lambda pages: [
+            {"chunk_index": 0, "page_number": 1, "content": "conteúdo do documento"}
+        ],
+    )
+
+    response = await authenticated_client.post(
+        "/documents/upload",
+        files={"file": ("meu.pdf", b"%PDF-1.4 conteudo falso", "application/pdf")},
+    )
+
+    assert response.status_code == 201
+
+    result = await test_session.execute(
+        select(Document).where(Document.filename == "meu.pdf")
+    )
+    document = result.scalar_one()
+    assert document.user_id == user["id"]
+
+
+async def test_upload_requires_authentication(client):
+    response = await client.post(
+        "/documents/upload",
+        files={"file": ("meu.pdf", b"%PDF-1.4 conteudo falso", "application/pdf")},
+    )
+
+    assert response.status_code == 401
+
+async def test_user_cannot_access_other_users_conversation(
+    ai_client, client, test_session
+):
+    # O usuário autenticado em ai_client é o "B". O "A" é criado à parte.
+    response = await client.post(
+        "/users",
+        json={
+            "name": "Dono da conversa",
+            "email": "dono@example.com",
+            "password": "SenhaTeste123",
+        },
+    )
+    assert response.status_code == 201
+    owner_id = response.json()["id"]
+
+    conversation = await conversation_service.create_conversation(
+        test_session, owner_id, "conversa privada"
+    )
+
+    detail = await ai_client.get(f"/ai/conversations/{conversation.id}")
+    messages = await ai_client.get(f"/ai/conversations/{conversation.id}/messages")
+    deleted = await ai_client.delete(f"/ai/conversations/{conversation.id}")
+
+    assert detail.status_code == 404
+    assert messages.status_code == 404
+    assert deleted.status_code == 404
+
+    listing = await ai_client.get("/ai/conversations")
+    assert listing.status_code == 200
+    assert conversation.id not in [c["id"] for c in listing.json()]
