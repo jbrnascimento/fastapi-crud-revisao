@@ -209,7 +209,7 @@ fastapi_crud_revisao/
 - **conversation_service.py:** concentra as regras de negócio relacionadas às conversas e mensagens.
 - **conversation_repository.py:** realiza as operações de acesso aos dados das conversas e mensagens.
 - **ai.py:** disponibiliza os endpoints de chat com Inteligência Artificial e gerenciamento de conversas.
-- **documents.py:** disponibiliza o endpoint de upload de documentos PDF.
+- **documents.py:** disponibiliza os endpoints de upload, listagem e exclusão de documentos PDF.
 - **pdf_service.py:** extrai o texto dos PDFs.
 - **chunk_service.py:** divide o texto em chunks, identificando seções e páginas.
 - **embedding_service.py:** gera os embeddings com o Ollama.
@@ -260,8 +260,10 @@ Todas as rotas de tarefas exigem autenticação JWT.
 | Método | Endpoint | Descrição |
 |---|---|---|
 | POST | `/documents/upload` | Enviar um PDF (`multipart/form-data`, campo `file`) e indexá-lo para consulta |
+| GET | `/documents` | Listar os documentos do usuário autenticado |
+| DELETE | `/documents/{document_id}` | Excluir um documento do usuário e seus chunks (404 se não for dele) |
 
-A rota exige autenticação JWT e responde `201` com os dados do documento criado.
+Todas as rotas exigem autenticação JWT e só enxergam os documentos do próprio usuário. O upload responde `201` com os dados do documento criado.
 
 Erros possíveis:
 
