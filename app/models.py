@@ -4,6 +4,7 @@ from sqlalchemy import (
     ForeignKey,
     DateTime,
     func,
+    text,
     Text,
     Index,
 )
@@ -247,6 +248,11 @@ class DocumentChunk(Base):
             "embedding",
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index(
+            "ix_document_chunks_content_fts",
+            text("to_tsvector('portuguese', content)"),
+            postgresql_using="gin",
         ),
         {"schema": "fastapi_crud"},
     )
