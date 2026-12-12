@@ -427,6 +427,22 @@ curl -N -X POST http://localhost:8001/ai/chat \
 
 O `<ACCESS_TOKEN>` é o valor de `access_token` retornado por `POST /auth/token`.
 
+## Frontend (Streamlit)
+
+O frontend consome a API e oferece login, cadastro, gerenciamento de tarefas, chat com IA (streaming) e upload de documentos.
+
+Pré-requisitos: API rodando em `http://localhost:8000` (ou o endereço configurado no `frontend/services/api_client.py`).
+
+```bash
+# 1. Suba a API
+uvicorn app.main:app --reload
+
+# 2. Em outro terminal, com a .venv ativa, suba o frontend
+streamlit run frontend/Login.py
+```
+
+O Streamlit abre em `http://localhost:8501`. As páginas ficam no menu lateral após o login: **Tarefas**, **Chat com IA** e **Documentos**.
+
 ## Testes
 
 O projeto possui testes automatizados com pytest (atualmente 162 testes).
