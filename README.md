@@ -431,21 +431,28 @@ O `<ACCESS_TOKEN>` é o valor de `access_token` retornado por `POST /auth/token`
 
 O frontend consome a API e oferece login, cadastro, gerenciamento de tarefas, chat com IA (streaming) e upload de documentos.
 
-Pré-requisitos: API rodando em `http://localhost:8000` (ou o endereço configurado no `frontend/services/api_client.py`).
-
 ```bash
-# 1. Suba a API
-uvicorn app.main:app --reload
+# 1. Suba a API e os serviços (PostgreSQL, Ollama, RabbitMQ e worker)
+docker compose up -d --build
 
-# 2. Em outro terminal, com a .venv ativa, suba o frontend
+# 2. Com a .venv ativa, suba o frontend
 streamlit run frontend/Login.py
 ```
 
-O Streamlit abre em `http://localhost:8501`. As páginas ficam no menu lateral após o login: **Tarefas**, **Chat com IA** e **Documentos**.
+- API: `http://localhost:8001` (documentação em `http://localhost:8001/docs`)
+- Frontend: `http://localhost:8501`
 
+Por padrão o frontend chama `http://localhost:8001`. Para apontar para outro endereço, defina a variável de ambiente `API_URL` antes de iniciar:
+
+```powershell
+$env:API_URL = "http://localhost:8001"
+streamlit run frontend/Login.py
+```
+
+Após o login, as páginas ficam no menu lateral: **Tarefas**, **Chat com IA** e **Documentos**.
 ## Testes
 
-O projeto possui testes automatizados com pytest (atualmente 162 testes).
+O projeto possui testes automatizados com pytest (atualmente 170 testes).
 
 Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários).
 
