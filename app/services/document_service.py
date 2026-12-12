@@ -226,3 +226,40 @@ async def search_similar_chunks(
     result = await session.execute(statement)
 
     return result.scalars().all()
+
+
+async def get_user_documents(
+    session: AsyncSession,
+    user_id: int,
+) -> list[Document]:
+
+    result = await session.scalars(
+        select(Document)
+        .where(Document.user_id == user_id)
+        .order_by(Document.created_at.desc())
+    )
+
+    return result.all()
+
+
+async def delete_document(
+    session: AsyncSession,
+    document_id: int,
+    user_id: int,
+) -> bool:
+
+    result = await session.scalars(
+        select(Document).where(
+            Document.id == document_id,
+            Document.user_id == user_id,
+        )
+    )
+    document = result.first()
+
+    if document is None:
+        return False
+
+    await session.delete(document)
+    await session.flush()
+
+    return True

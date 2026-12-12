@@ -21,6 +21,8 @@ from app.services.chunk_service import split_into_chunks
 from app.services.document_service import (
     create_document,
     create_document_chunks,
+    delete_document,
+    get_user_documents,
 )
 from app.services.embedding_service import EmbeddingServiceError
 from app.services.pdf_service import extract_text_from_pdf
@@ -138,3 +140,29 @@ async def upload_document(
             os.unlink(temp_path)
 
         await file.close()
+
+
+
+@router.get("", response_model=list[DocumentPublic])
+async def list_documents(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    return await get_user_documents(session, current_user.id)
+
+
+@router.delete("/{document_id}", status_code=204)
+async def remove_document(
+    document_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+):
+    deleted = await delete_document(session, document_id, current_user.id)
+
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail="Documento não encontrado.",
+        )
+
+    await session.commit()

@@ -192,3 +192,36 @@ async def test_user_cannot_access_other_users_conversation(
     listing = await ai_client.get("/ai/conversations")
     assert listing.status_code == 200
     assert conversation.id not in [c["id"] for c in listing.json()]
+
+
+
+async def test_list_documents_returns_only_own(client, test_session, two_users):
+    user_a, user_b = two_users
+    await create_document(test_session, user_a, "a.pdf")
+    await create_document(test_session, user_b, "b.pdf")
+
+    login = await client.post(
+        "/auth/token",
+        data={"username": "a@example.com", "password": "SenhaTeste123"},
+    )
+    client.headers.update({"Authorization": f"Bearer {login.json()['access_token']}"})
+
+    response = await client.get("/documents")
+
+    assert response.status_code == 200
+    assert [d["filename"] for d in response.json()] == ["a.pdf"]
+
+
+async def test_cannot_delete_other_users_document(client, test_session, two_users):
+    user_a, user_b = two_users
+    doc_b = await create_document(test_session, user_b, "b.pdf")
+
+    login = await client.post(
+        "/auth/token",
+        data={"username": "a@example.com", "password": "SenhaTeste123"},
+    )
+    client.headers.update({"Authorization": f"Bearer {login.json()['access_token']}"})
+
+    response = await client.delete(f"/documents/{doc_b.id}")
+
+    assert response.status_code == 404
