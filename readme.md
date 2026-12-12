@@ -1,6 +1,6 @@
-# API de Gerenciamento de Tarefas
+# API de Gerenciamento de Tarefas com Chat e RAG sobre Documentos
 
-API REST desenvolvida em Python com FastAPI, PostgreSQL e SQLAlchemy assíncrono. O projeto implementa gerenciamento de usuários e tarefas, autenticação JWT com Access Token e Refresh Token, além de processamento de tarefas em segundo plano utilizando Celery e RabbitMQ.
+API REST desenvolvida em Python com FastAPI, PostgreSQL e SQLAlchemy assíncrono. O projeto implementa gerenciamento de usuários e tarefas, autenticação JWT com Access Token e Refresh Token, processamento de tarefas em segundo plano com Celery e RabbitMQ, e um assistente de Inteligência Artificial local (Ollama) que responde perguntas com base em documentos PDF enviados pelo usuário (RAG).
 
 O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de dados com Alembic e conteinerização com Docker Compose.
 
@@ -9,7 +9,7 @@ O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de
 - **Python 3.12**
 - **FastAPI** – desenvolvimento da API REST.
 - **Uvicorn** – servidor ASGI.
-- **PostgreSQL 16** – banco de dados relacional.
+- **PostgreSQL 16 + pgvector** – banco de dados relacional e armazenamento de embeddings.
 - **SQLAlchemy 2** – ORM utilizado com suporte a operações assíncronas.
 - **asyncpg** – driver assíncrono para PostgreSQL.
 - **Alembic** – controle de versões e migrações do banco.
@@ -18,8 +18,10 @@ O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de
 - **pwdlib + Argon2** – proteção de senhas.
 - **Celery 5** – processamento de tarefas em segundo plano.
 - **RabbitMQ 4** – broker de mensagens.
-- **Ollama** – execução local de modelos de linguagem (LLM).
-- **Llama 3.2 3B** – modelo utilizado na funcionalidade de chat com IA.
+- **Ollama** – execução local de modelos de linguagem e de embeddings.
+- **Llama 3.2 3B** (`llama3.2:3b`) – modelo utilizado no chat com IA.
+- **nomic-embed-text** – modelo de embeddings (768 dimensões).
+- **pypdf** – extração de texto de arquivos PDF.
 - **Server-Sent Events (SSE)** – transmissão incremental das respostas da IA.
 - **Docker e Docker Compose** – conteinerização e gerenciamento dos serviços.
 
@@ -68,7 +70,7 @@ A função de demonstração implementada realiza uma operação de soma de dois
 
 ### 5. Banco de dados
 
-- PostgreSQL.
+- PostgreSQL com a extensão pgvector.
 - SQLAlchemy com operações assíncronas.
 - Separação lógica pelo schema `fastapi_crud`.
 - Migrações gerenciadas pelo Alembic.
@@ -84,10 +86,35 @@ Integração com Ollama para execução local de modelos de linguagem.
 - Armazenamento do histórico de mensagens.
 - Consulta e exclusão de conversas.
 - Tratamento de erros na comunicação com o serviço de IA.
+- Respostas baseadas nos documentos do próprio usuário (veja a seção 7).
 
 O histórico das conversas é armazenado nas tabelas `conversations` e `messages`, no PostgreSQL.
-
 As respostas são transmitidas por eventos SSE, permitindo que o cliente receba os trechos gerados pela IA progressivamente.
+
+### 7. Documentos e RAG (Retrieval-Augmented Generation)
+
+O usuário envia documentos PDF e o assistente passa a responder perguntas com base no conteúdo deles.
+
+**Ingestão do documento** (`POST /documents/upload`):
+
+1. Validação do arquivo: extensão `.pdf`, assinatura de PDF e tamanho máximo de 10 MB.
+2. Extração do texto página por página.
+3. Divisão do texto em chunks, com identificação da seção e da página de origem.
+4. Geração de um embedding de 768 dimensões para cada chunk, com o Ollama (`nomic-embed-text`).
+5. Gravação do documento e dos chunks no PostgreSQL (tabelas `documents` e `document_chunks`), na mesma transação.
+
+**Consulta** (`POST /ai/chat`):
+
+1. Se a pergunta depende da conversa anterior (por exemplo, "E se eu quiser dividir esse período?"), o modelo identifica isso e o histórico recente é incorporado à consulta.
+2. **Busca híbrida** nos documentos do usuário autenticado:
+   - busca vetorial por distância de cosseno (pgvector);
+   - busca textual com PostgreSQL Full Text Search (`websearch_to_tsquery` em português);
+   - combinação dos dois rankings com Reciprocal Rank Fusion (RRF).
+3. Os 5 melhores trechos são enviados ao modelo como contexto.
+4. O prompt instrui o modelo a responder somente com o que consta nos documentos e a informar quando a informação não foi especificada.
+5. A resposta é transmitida por SSE e salva na conversa.
+
+A busca filtra sempre pelo usuário autenticado: um usuário nunca recebe trechos de documentos de outro.
 
 ## Arquitetura do projeto
 
@@ -108,13 +135,19 @@ fastapi_crud_revisao/
 │   │   ├── ai.py
 │   │   ├── auth.py
 │   │   ├── celery_tasks.py
+│   │   ├── documents.py
 │   │   ├── tasks.py
 │   │   └── users.py
 │   ├── services/
 │   │   ├── __init__.py
+│   │   ├── ai_service.py
+│   │   ├── chunk_service.py
 │   │   ├── conversation_service.py
+│   │   ├── document_service.py
+│   │   ├── embedding_service.py
 │   │   ├── exceptions.py
 │   │   ├── ollama_service.py
+│   │   ├── pdf_service.py
 │   │   ├── task_service.py
 │   │   └── user_service.py
 │   ├── __init__.py
@@ -124,11 +157,14 @@ fastapi_crud_revisao/
 │   ├── models.py
 │   ├── schemas.py
 │   └── tasks.py
+├── arquivos/
+│   └── manual_teste_rag.pdf
 ├── migrations/
 │   ├── versions/
 │   │   ├── 26a4fb6118ce_create_tasks_table.py
 │   │   ├── 789ffe10d209_cascade_em_tasks_user_id.py
 │   │   ├── 7f9a9fde3797_create_refresh_tokens_table.py
+│   │   ├── c4754b85558e_adiciona_tabelas_para_rag.py
 │   │   ├── eea25d8ed71a_add_password_to_users.py
 │   │   └── fd5d6b810c5c_test_schema_detection.py
 │   ├── env.py
@@ -136,11 +172,20 @@ fastapi_crud_revisao/
 │   └── script.py.mako
 ├── tests/
 │   ├── conftest.py
+│   ├── test_ai_service.py
 │   ├── test_app.py
 │   ├── test_auth.py
+│   ├── test_chunk_service.py
+│   ├── test_conversations.py
+│   ├── test_document_service.py
+│   ├── test_documents.py
+│   ├── test_embedding_service.py
 │   ├── test_ollama_service.py
+│   ├── test_pdf_service.py
+│   ├── test_search_hybrid.py
 │   └── test_security.py
 ├── .dockerignore
+├── .env.example
 ├── .gitignore
 ├── alembic.ini
 ├── docker-compose.yml
@@ -164,6 +209,12 @@ fastapi_crud_revisao/
 - **conversation_service.py:** concentra as regras de negócio relacionadas às conversas e mensagens.
 - **conversation_repository.py:** realiza as operações de acesso aos dados das conversas e mensagens.
 - **ai.py:** disponibiliza os endpoints de chat com Inteligência Artificial e gerenciamento de conversas.
+- **documents.py:** disponibiliza o endpoint de upload de documentos PDF.
+- **pdf_service.py:** extrai o texto dos PDFs.
+- **chunk_service.py:** divide o texto em chunks, identificando seções e páginas.
+- **embedding_service.py:** gera os embeddings com o Ollama.
+- **document_service.py:** grava documentos e chunks e executa a busca híbrida (vetorial, textual e RRF).
+- **ai_service.py:** monta a consulta contextualizada, o contexto e as mensagens do RAG.
 
 ## Endpoints
 
@@ -204,6 +255,23 @@ Todas as rotas de tarefas exigem autenticação JWT.
 | POST | `/background-tasks/somar` | Solicitar execução da soma |
 | GET | `/background-tasks/{task_id}` | Consultar execução e resultado |
 
+### Documentos
+
+| Método | Endpoint | Descrição |
+|---|---|---|
+| POST | `/documents/upload` | Enviar um PDF (`multipart/form-data`, campo `file`) e indexá-lo para consulta |
+
+A rota exige autenticação JWT e responde `201` com os dados do documento criado.
+
+Erros possíveis:
+
+| Código | Situação |
+|---|---|
+| 400 | Arquivo sem extensão `.pdf`, sem assinatura de PDF ou PDF ilegível |
+| 413 | Arquivo acima de 10 MB |
+| 422 | PDF sem texto extraível ou sem chunks gerados |
+| 502 | Falha ao gerar os embeddings (Ollama indisponível ou sem o modelo) |
+
 ### Inteligência Artificial
 
 | Método | Endpoint | Descrição |
@@ -213,6 +281,8 @@ Todas as rotas de tarefas exigem autenticação JWT.
 | GET | `/ai/conversations/{conversation_id}` | Consultar uma conversa e seu histórico |
 | GET | `/ai/conversations/{conversation_id}/messages` | Listar mensagens de uma conversa |
 | DELETE | `/ai/conversations/{conversation_id}` | Excluir uma conversa |
+
+O corpo de `/ai/chat` contém `message` e, opcionalmente, `conversation_id` para continuar uma conversa existente.
 
 O endpoint `/ai/chat` utiliza Server-Sent Events (SSE) para transmitir a resposta progressivamente.
 
@@ -240,34 +310,38 @@ Os eventos utilizados são:
 ### 1. Clonar o repositório
 
 ```bash
-git clone <URL_DO_REPOSITORIO>
-cd fastapi_crud_revisao
+git clone https://github.com/jbrnascimento/fastapi-crud-revisao.git
+cd fastapi-crud-revisao
 ```
 
 ### 2. Configurar as variáveis de ambiente
 
-Crie um arquivo `.env.docker` na raiz do projeto.
+Copie o modelo `.env.example` para `.env.docker`:
 
-Configure as variáveis necessárias para:
-
-- PostgreSQL.
-- URL de conexão do banco de dados.
-- Chave secreta JWT.
-- Algoritmo e tempos de expiração dos tokens.
-- Credenciais do RabbitMQ.
-- URL do broker Celery.
-- Backend de resultados do Celery.
-- URL de comunicação com o Ollama.
-- Nome do modelo de Inteligência Artificial.
-
-Para o Ollama, a configuração utilizada pela aplicação é:
-
-```env
-OLLAMA_BASE_URL=http://ollama:11434
-OLLAMA_MODEL=llama3.2:3b
+```bash
+cp .env.example .env.docker
 ```
 
-Utilize credenciais próprias e fortes. Não compartilhe esse arquivo nem o envie ao GitHub.
+No PowerShell:
+
+```powershell
+Copy-Item .env.example .env.docker
+```
+
+Edite o `.env.docker` e troque todos os valores marcados como `troque`. O arquivo define:
+
+- PostgreSQL (banco, usuário e senha) e a URL de conexão.
+- Chave secreta JWT, algoritmo e tempos de expiração dos tokens.
+- Credenciais do RabbitMQ, URL do broker e backend de resultados do Celery.
+- Opcionalmente, a URL do Ollama e os nomes dos modelos (`OLLAMA_BASE_URL`, `OLLAMA_MODEL` e `OLLAMA_EMBEDDING_MODEL`). Os valores padrão são `http://ollama:11434`, `llama3.2:3b` e `nomic-embed-text`.
+
+Gere uma chave secreta JWT com:
+
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Utilize credenciais próprias e fortes. Não compartilhe o `.env.docker` nem o envie ao GitHub: ele está protegido pelo `.gitignore`.
 
 ### 3. Construir as imagens
 
@@ -284,26 +358,25 @@ docker compose --env-file .env.docker up -d
 O Docker Compose inicia os seguintes serviços:
 
 - API FastAPI.
-- PostgreSQL.
+- PostgreSQL com pgvector.
 - RabbitMQ.
 - Worker Celery.
 - Ollama (serviço de Inteligência Artificial).
 
 A API executa as migrações do Alembic antes de iniciar o servidor.
 
-### 5. Baixar o modelo de Inteligência Artificial
+### 5. Baixar os modelos de Inteligência Artificial
 
 Após iniciar os containers, execute:
 
 ```bash
 docker exec -it fastapi_crud_ollama ollama pull llama3.2:3b
+docker exec -it fastapi_crud_ollama ollama pull nomic-embed-text
 ```
 
-Esse comando baixa o modelo utilizado pela aplicação.
+O primeiro modelo gera as respostas do chat e o segundo gera os embeddings usados no upload de documentos e na busca. Sem o `nomic-embed-text`, o upload de PDF retorna erro 502.
 
-O modelo fica armazenado no volume persistente `ollama_data`, não sendo necessário baixá-lo novamente quando o container for recriado.
-
-O primeiro download exige conexão com a internet.
+Os modelos ficam armazenados no volume persistente `ollama_data`, não sendo necessário baixá-los novamente quando o container for recriado. O primeiro download exige conexão com a internet.
 
 ### 6. Verificar os serviços
 
@@ -338,11 +411,27 @@ Com os serviços em execução:
 - ReDoc: http://localhost:8001/redoc
 - Health check: http://localhost:8001/health
 
+## Demonstração do RAG
+
+1. No Swagger UI, cadastre um usuário em `POST /users` (campos `name`, `email` e `password`).
+2. Clique em **Authorize** e faça login com o e-mail e a senha.
+3. Em `POST /documents/upload`, envie o arquivo de exemplo `arquivos/manual_teste_rag.pdf`.
+4. Envie uma pergunta sobre o conteúdo do documento para `/ai/chat`. Como a resposta é transmitida por SSE, o Swagger UI não a exibe de forma incremental. Use o `curl` (no PowerShell, `curl.exe`):
+
+```bash
+curl -N -X POST http://localhost:8001/ai/chat \
+  -H "Authorization: Bearer <ACCESS_TOKEN>" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "Sua pergunta sobre o documento"}'
+```
+
+O `<ACCESS_TOKEN>` é o valor de `access_token` retornado por `POST /auth/token`.
+
 ## Testes
 
-O projeto possui testes automatizados com pytest.
+O projeto possui testes automatizados com pytest (atualmente 162 testes).
 
-Os testes abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama e transmissão das respostas utilizando SSE.
+Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários).
 
 Para executar os testes no ambiente Python local:
 
@@ -350,15 +439,36 @@ Para executar os testes no ambiente Python local:
 python -m pytest -v
 ```
 
+Use `python -m pytest` em vez de `pytest`, para que o pacote `app` seja importado corretamente.
+
+Os testes usam um PostgreSQL com a extensão pgvector e o banco `Treinamento_test`, no mesmo servidor indicado pela variável `DATABASE_URL`. As tabelas são criadas e removidas pela própria suíte. As chamadas ao Ollama são substituídas por mocks.
+
+## Limitações conhecidas
+
+- **Busca textual com poucos resultados.** A busca textual exige que todos os termos da pergunta estejam presentes no trecho. Em uma avaliação manual com 8 perguntas sobre um único documento de exemplo (66 chunks), ela retornou vazio em 6 delas. Nessa avaliação, o trecho esperado ficou em primeiro lugar no resultado final em todas as 8 perguntas, porque a busca vetorial o localizou. Não é um benchmark: foram poucas perguntas, de um único documento.
+- **Perguntas complementares.** Nelas, o histórico é concatenado à consulta, o que torna a busca textual ainda mais restritiva. Quem sustenta a recuperação é a busca vetorial.
+- **Contexto com ruído.** A busca sempre devolve os 5 trechos mais próximos, mesmo quando só alguns são relevantes. O prompt instrui o modelo a usar somente o que está nos documentos.
+- **Modelo pequeno.** O `llama3.2:3b` roda localmente, mas é limitado em perguntas que exigem raciocínio sobre vários trechos.
+- **Upload síncrono.** A extração, o chunking e os embeddings (gerados um chunk por vez) ocorrem dentro da própria requisição, sem fila. Arquivos grandes demoram mais, e o limite é de 10 MB.
+- **Somente PDFs com texto.** PDFs escaneados (apenas imagem) não são suportados, pois não há OCR.
+- **Gerenciamento de documentos.** Ainda não existem endpoints para listar ou excluir documentos, e o upload não verifica se o mesmo arquivo já foi enviado.
+
 ## Considerações sobre segurança
 
-- Credenciais e chaves secretas devem ser fornecidas por variáveis de ambiente.
-- Arquivos `.env` e `.env.*` estão protegidos pelo `.gitignore`.
+- Credenciais e chaves secretas devem ser fornecidas por variáveis de ambiente. O `.env.example` contém apenas valores fictícios.
+- Arquivos `.env` e `.env.*` estão protegidos pelo `.gitignore`, com exceção do `.env.example`.
 - Senhas são armazenadas utilizando hash Argon2.
 - Refresh Tokens são armazenados como hash.
 - Operações sobre tarefas são vinculadas ao usuário autenticado.
-- As conversas e mensagens são associadas aos respectivos usuários.
+- As conversas, mensagens e documentos são associados aos respectivos usuários, e a busca nos documentos filtra pelo usuário autenticado.
+- O upload aceita apenas PDFs de até 10 MB.
+
+## Próximos passos
+
+- Interface web com Streamlit.
+- Endpoints para listar e excluir documentos.
+- Melhorias na busca textual e na avaliação da qualidade da recuperação.
 
 ## Objetivo do projeto
 
-Projeto desenvolvido para consolidar e demonstrar conhecimentos em desenvolvimento de APIs REST com Python, arquitetura em camadas, programação assíncrona, persistência de dados, autenticação, processamento distribuído de tarefas e integração com Inteligência Artificial executada localmente.
+Projeto desenvolvido para consolidar e demonstrar conhecimentos em desenvolvimento de APIs REST com Python, arquitetura em camadas, programação assíncrona, persistência de dados, autenticação, processamento distribuído de tarefas e integração com Inteligência Artificial executada localmente, incluindo recuperação de informação em documentos (RAG) com busca híbrida.
