@@ -1,5 +1,7 @@
 # API de Gerenciamento de Tarefas com Chat e RAG sobre Documentos
 
+![Testes](https://github.com/jbrnascimento/fastapi-crud-revisao/actions/workflows/tests.yml/badge.svg)
+
 API REST desenvolvida em Python com FastAPI, PostgreSQL e SQLAlchemy assíncrono. O projeto implementa gerenciamento de usuários e tarefas, autenticação JWT com Access Token e Refresh Token, processamento de tarefas em segundo plano com Celery e RabbitMQ, e um assistente de Inteligência Artificial local (Ollama) que responde perguntas com base em documentos PDF enviados pelo usuário (RAG).
 
 O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de dados com Alembic e conteinerização com Docker Compose.
