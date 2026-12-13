@@ -4,7 +4,7 @@
 
 API REST desenvolvida em Python com FastAPI, PostgreSQL e SQLAlchemy assíncrono. O projeto implementa gerenciamento de usuários e tarefas, autenticação JWT com Access Token e Refresh Token, processamento de tarefas em segundo plano com Celery e RabbitMQ, e um assistente de Inteligência Artificial local (Ollama) que responde perguntas com base em documentos PDF enviados pelo usuário (RAG).
 
-O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de dados com Alembic e conteinerização com Docker Compose.
+O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de dados com Alembic e conteinerização com Docker Compose. Inclui um frontend em Streamlit e testes automatizados executados por integração contínua (GitHub Actions).
 
 ## Tecnologias utilizadas
 
@@ -26,6 +26,8 @@ O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de
 - **pypdf** – extração de texto de arquivos PDF.
 - **Server-Sent Events (SSE)** – transmissão incremental das respostas da IA.
 - **Docker e Docker Compose** – conteinerização e gerenciamento dos serviços.
+- **Streamlit** – interface web (frontend).
+- **pytest e GitHub Actions** – testes automatizados e integração contínua.
 
 ## Demonstração
 
@@ -75,7 +77,7 @@ As operações de tarefas exigem autenticação JWT e respeitam o usuário auten
 - Logout com revogação do Refresh Token.
 - Senhas protegidas com Argon2.
 
-As rotas de usuários não exigem autenticação JWT nesta versão do projeto.
+As rotas de usuários (exceto o cadastro), tarefas, documentos e conversas exigem autenticação JWT e só atuam sobre os dados do próprio usuário.
 
 ### 4. Processamento em segundo plano
 
@@ -91,6 +93,7 @@ A função de demonstração implementada realiza uma operação de soma de dois
 - SQLAlchemy com operações assíncronas.
 - Separação lógica pelo schema `fastapi_crud`.
 - Migrações gerenciadas pelo Alembic.
+- Índice HNSW para a busca vetorial e índice GIN para a busca textual (Full Text Search em português).
 
 ### 6. Chat com Inteligência Artificial
 
@@ -239,11 +242,13 @@ fastapi_crud_revisao/
 
 | Método | Endpoint | Descrição |
 |---|---|---|
-| POST | `/users` | Cadastrar usuário |
-| GET | `/users` | Listar usuários |
-| GET | `/users/{user_id}` | Consultar usuário |
-| PATCH | `/users/{user_id}` | Atualizar usuário |
-| DELETE | `/users/{user_id}` | Excluir usuário |
+| POST | `/users` | Cadastrar usuário (rota pública) |
+| GET | `/users/me` | Consultar o usuário autenticado |
+| GET | `/users/{user_id}` | Consultar a própria conta |
+| PATCH | `/users/{user_id}` | Atualizar a própria conta |
+| DELETE | `/users/{user_id}` | Excluir a própria conta |
+
+Com exceção do cadastro, as rotas exigem autenticação JWT e só permitem agir sobre a própria conta. Qualquer outro `user_id` responde `404`.
 
 ### Tarefas
 
@@ -430,7 +435,7 @@ Com os serviços em execução:
 - ReDoc: http://localhost:8001/redoc
 - Health check: http://localhost:8001/health
 
-## Demonstração do RAG
+## Como testar o RAG pelo Swagger
 
 1. No Swagger UI, cadastre um usuário em `POST /users` (campos `name`, `email` e `password`).
 2. Clique em **Authorize** e faça login com o e-mail e a senha.
@@ -469,9 +474,10 @@ python -m streamlit run frontend/Login.py
 ```
 
 Após o login, as páginas ficam no menu lateral: **Tarefas**, **Chat com IA** e **Documentos**.
+
 ## Testes
 
-O projeto possui testes automatizados com pytest (atualmente 172 testes).
+O projeto possui testes automatizados com pytest (atualmente 176 testes).
 
 Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários).
 
@@ -483,6 +489,8 @@ python -m pytest -v
 
 Use `python -m pytest` em vez de `pytest`, para que o pacote `app` seja importado corretamente.
 
+A cada push, os testes também rodam no GitHub Actions (`.github/workflows/tests.yml`). As dependências de teste ficam em `requirements-dev.txt`.
+
 Os testes usam um PostgreSQL com a extensão pgvector e o banco `Treinamento_test`, no mesmo servidor indicado pela variável `DATABASE_URL`. As tabelas são criadas e removidas pela própria suíte. As chamadas ao Ollama são substituídas por mocks.
 
 ## Limitações conhecidas
@@ -493,7 +501,7 @@ Os testes usam um PostgreSQL com a extensão pgvector e o banco `Treinamento_tes
 - **Modelo pequeno.** O `llama3.2:3b` roda localmente, mas é limitado em perguntas que exigem raciocínio sobre vários trechos.
 - **Upload síncrono.** A extração, o chunking e os embeddings (gerados um chunk por vez) ocorrem dentro da própria requisição, sem fila. Arquivos grandes demoram mais, e o limite é de 10 MB.
 - **Somente PDFs com texto.** PDFs escaneados (apenas imagem) não são suportados, pois não há OCR.
-- **Gerenciamento de documentos.** Ainda não existem endpoints para listar ou excluir documentos, e o upload não verifica se o mesmo arquivo já foi enviado.
+- **Documentos duplicados.** O upload não verifica se o mesmo arquivo já foi enviado.
 
 ## Considerações sobre segurança
 
@@ -502,14 +510,15 @@ Os testes usam um PostgreSQL com a extensão pgvector e o banco `Treinamento_tes
 - Senhas são armazenadas utilizando hash Argon2.
 - Refresh Tokens são armazenados como hash.
 - Operações sobre tarefas são vinculadas ao usuário autenticado.
+- As rotas de usuários (exceto o cadastro) exigem autenticação, e cada usuário só acessa a própria conta.
 - As conversas, mensagens e documentos são associados aos respectivos usuários, e a busca nos documentos filtra pelo usuário autenticado.
 - O upload aceita apenas PDFs de até 10 MB.
 
 ## Próximos passos
 
-- Interface web com Streamlit.
-- Endpoints para listar e excluir documentos.
 - Melhorias na busca textual e na avaliação da qualidade da recuperação.
+- Processamento assíncrono do upload de documentos (fila Celery).
+- Detecção de documentos duplicados e OCR para PDFs escaneados.
 
 ## Objetivo do projeto
 
