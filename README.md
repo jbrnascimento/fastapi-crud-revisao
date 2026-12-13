@@ -45,12 +45,13 @@ O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de
 
 ### 1. Gerenciamento de usuários
 
-- Cadastro de usuários.
-- Consulta de usuários.
-- Listagem de usuários.
-- Atualização parcial de dados.
-- Exclusão de usuários.
+- Cadastro de usuários (rota pública).
+- Consulta dos dados do usuário autenticado (`GET /users/me`) e da própria conta.
+- Atualização parcial dos dados da própria conta.
+- Exclusão da própria conta.
 - Validação de e-mail duplicado.
+
+Com exceção do cadastro, as rotas exigem autenticação JWT. Cada usuário só acessa a própria conta, e qualquer outro identificador responde `404`.
 
 ### 2. Gerenciamento de tarefas
 
