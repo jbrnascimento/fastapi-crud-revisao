@@ -27,6 +27,20 @@ O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de
 - **Server-Sent Events (SSE)** – transmissão incremental das respostas da IA.
 - **Docker e Docker Compose** – conteinerização e gerenciamento dos serviços.
 
+## Demonstração
+
+### Chat com IA (RAG sobre os documentos do usuário)
+
+![Chat com IA](docs/img/chat.png)
+
+### Documentos
+
+![Página de documentos](docs/img/documentos.png)
+
+### Documentação da API (Swagger)
+
+![Swagger](docs/img/swagger.png)
+
 ## Funcionalidades
 
 ### 1. Gerenciamento de usuários
