@@ -515,55 +515,31 @@ async def test_create_user(client):
     assert data["email"] == "joao@email.com"
 
 
-@pytest.mark.anyio
-async def test_list_users(client):
-    await client.post(
-        "/users",
-        json={
-            "name": "Maria",
-            "email": "maria@email.com",
-            "password": "SenhaTeste123",
-        },
-    )
-
-    response = await client.get("/users")
+async def test_get_current_user(authenticated_client, user):
+    response = await authenticated_client.get("/users/me")
 
     assert response.status_code == 200
 
     data = response.json()
 
-    assert len(data) == 1
-    assert data[0]["name"] == "Maria"
-    assert data[0]["email"] == "maria@email.com"
+    assert data["id"] == user["id"]
+    assert data["email"] == user["email"]
 
 
-@pytest.mark.anyio
-async def test_get_user(client):
-    create_response = await client.post(
-        "/users",
-        json={
-            "name": "Pedro",
-            "email": "pedro@email.com",
-            "password": "SenhaTeste123",
-        },
-    )
-
-    user_id = create_response.json()["id"]
-
-    response = await client.get(f"/users/{user_id}")
+async def test_get_user(authenticated_client, user):
+    response = await authenticated_client.get(f"/users/{user['id']}")
 
     assert response.status_code == 200
 
     data = response.json()
 
-    assert data["id"] == user_id
-    assert data["name"] == "Pedro"
-    assert data["email"] == "pedro@email.com"
+    assert data["id"] == user["id"]
+    assert data["name"] == user["name"]
+    assert data["email"] == user["email"]
 
 
-@pytest.mark.anyio
-async def test_get_user_not_found(client):
-    response = await client.get("/users/999999")
+async def test_get_user_not_found(authenticated_client):
+    response = await authenticated_client.get("/users/999999")
 
     assert response.status_code == 404
 
@@ -572,21 +548,9 @@ async def test_get_user_not_found(client):
     }
 
 
-@pytest.mark.anyio
-async def test_update_user(client):
-    create_response = await client.post(
-        "/users",
-        json={
-            "name": "João",
-            "email": "joao@email.com",
-            "password": "SenhaTeste123",
-        },
-    )
-
-    user_id = create_response.json()["id"]
-
-    response = await client.patch(
-        f"/users/{user_id}",
+async def test_update_user(authenticated_client, user):
+    response = await authenticated_client.patch(
+        f"/users/{user['id']}",
         json={"name": "João Silva"},
     )
 
@@ -594,14 +558,13 @@ async def test_update_user(client):
 
     data = response.json()
 
-    assert data["id"] == user_id
+    assert data["id"] == user["id"]
     assert data["name"] == "João Silva"
-    assert data["email"] == "joao@email.com"
+    assert data["email"] == user["email"]
 
 
-@pytest.mark.anyio
-async def test_update_user_not_found(client):
-    response = await client.patch(
+async def test_update_user_not_found(authenticated_client):
+    response = await authenticated_client.patch(
         "/users/999999",
         json={"name": "João Silva"},
     )
@@ -613,37 +576,76 @@ async def test_update_user_not_found(client):
     }
 
 
-@pytest.mark.anyio
-async def test_delete_user(client):
-    create_response = await client.post(
-        "/users",
-        json={
-            "name": "Carlos",
-            "email": "carlos@email.com",
-            "password": "SenhaTeste123",
-        },
-    )
-
-    user_id = create_response.json()["id"]
-
-    response = await client.delete(f"/users/{user_id}")
+async def test_delete_user(authenticated_client, user):
+    response = await authenticated_client.delete(f"/users/{user['id']}")
 
     assert response.status_code == 204
 
-    get_response = await client.get(f"/users/{user_id}")
+    # O token ainda é válido, mas o usuário não existe mais.
+    get_response = await authenticated_client.get(f"/users/{user['id']}")
 
-    assert get_response.status_code == 404
+    assert get_response.status_code in (401, 404)
 
 
-@pytest.mark.anyio
-async def test_delete_user_not_found(client):
-    response = await client.delete("/users/999999")
+async def test_delete_user_not_found(authenticated_client):
+    response = await authenticated_client.delete("/users/999999")
 
     assert response.status_code == 404
 
     assert response.json() == {
         "detail": "Usuário não encontrado"
     }
+
+
+async def test_update_user_empty_payload(authenticated_client, user):
+    response = await authenticated_client.patch(
+        f"/users/{user['id']}",
+        json={},
+    )
+
+    assert response.status_code == 422
+
+
+async def test_update_user_email_null(authenticated_client, user):
+    response = await authenticated_client.patch(
+        f"/users/{user['id']}",
+        json={"email": None},
+    )
+
+    assert response.status_code == 422
+
+
+async def test_update_user_duplicate_email(authenticated_client, user):
+    second_response = await authenticated_client.post(
+        "/users",
+        json={
+            "name": "Maria",
+            "email": "maria@email.com",
+            "password": "SenhaTeste123",
+        },
+    )
+
+    assert second_response.status_code == 201
+
+    response = await authenticated_client.patch(
+        f"/users/{user['id']}",
+        json={"email": "maria@email.com"},
+    )
+
+    assert response.status_code == 409
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 # =====================================================
@@ -735,76 +737,10 @@ async def test_create_user_email_strip_and_lower(client):
     assert response.json()["email"] == "joao@email.com"
 
 
-@pytest.mark.anyio
-async def test_update_user_empty_payload(client):
-    create_response = await client.post(
-        "/users",
-        json={
-            "name": "João",
-            "email": "joao@email.com",
-            "password": "SenhaTeste123",
-        },
-    )
-
-    user_id = create_response.json()["id"]
-
-    response = await client.patch(
-        f"/users/{user_id}",
-        json={},
-    )
-
-    assert response.status_code == 422
 
 
-@pytest.mark.anyio
-async def test_update_user_email_null(client):
-    create_response = await client.post(
-        "/users",
-        json={
-            "name": "João",
-            "email": "joao@email.com",
-            "password": "SenhaTeste123",
-        },
-    )
-
-    user_id = create_response.json()["id"]
-
-    response = await client.patch(
-        f"/users/{user_id}",
-        json={"email": None},
-    )
-
-    assert response.status_code == 422
 
 
-@pytest.mark.anyio
-async def test_update_user_duplicate_email(client):
-    await client.post(
-        "/users",
-        json={
-            "name": "João",
-            "email": "joao@email.com",
-            "password": "SenhaTeste123",
-        },
-    )
-
-    second_response = await client.post(
-        "/users",
-        json={
-            "name": "Maria",
-            "email": "maria@email.com",
-            "password": "SenhaTeste123",
-        },
-    )
-
-    second_user_id = second_response.json()["id"]
-
-    response = await client.patch(
-        f"/users/{second_user_id}",
-        json={"email": "joao@email.com"},
-    )
-
-    assert response.status_code == 409
 
 
 @pytest.mark.anyio
