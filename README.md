@@ -459,7 +459,10 @@ O frontend consome a API e oferece login, cadastro, gerenciamento de tarefas, ch
 # 1. Suba a API e os serviços (PostgreSQL, Ollama, RabbitMQ e worker)
 docker compose up -d --build
 
-# 2. Com a .venv ativa, suba o frontend
+# 2. Com a .venv ativa, instale as dependências do frontend
+pip install -r frontend/requirements.txt
+
+# 3. Suba o frontend
 python -m streamlit run frontend/Login.py
 ```
 
