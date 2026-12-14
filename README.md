@@ -31,6 +31,8 @@ O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de
 
 ## Demonstração
 
+> Para reproduzir, envie o PDF de exemplo `arquivos/manual_teste_rag.pdf` (documento fictício da "Biblioteca Aurora") na página **Documentos** e pergunte, por exemplo: "Por quantos dias um usuário fica suspenso se devolver um livro com três dias de atraso?" (resposta esperada: 6 dias). O arquivo traz outras perguntas de validação na seção 10.
+
 ### Chat com IA (RAG sobre os documentos do usuário)
 
 ![Chat com IA](docs/img/chat.png)
@@ -177,14 +179,42 @@ fastapi_crud_revisao/
 │   ├── models.py
 │   ├── schemas.py
 │   └── tasks.py
+├── .github/
+│   └── workflows/
+│       └── tests.yml
+├── .streamlit/
+│   └── config.toml
 ├── arquivos/
 │   └── manual_teste_rag.pdf
+├── docs/
+│   └── img/
+│       ├── chat.png
+│       ├── documentos.png
+│       └── swagger.png
+├── frontend/
+│   ├── pages/
+│   │   ├── 1_Tarefas.py
+│   │   ├── 2_Chat_com_IA.py
+│   │   └── 3_Documentos.py
+│   ├── services/
+│   │   ├── __init__.py
+│   │   ├── api_client.py
+│   │   ├── auth_service.py
+│   │   ├── chat_service.py
+│   │   ├── document_service.py
+│   │   ├── history_service.py
+│   │   ├── task_service.py
+│   │   └── user_service.py
+│   ├── Login.py
+│   └── requirements.txt
 ├── migrations/
 │   ├── versions/
 │   │   ├── 26a4fb6118ce_create_tasks_table.py
+│   │   ├── 6255ee0c51d1_create_conversations_and_messages.py
 │   │   ├── 789ffe10d209_cascade_em_tasks_user_id.py
 │   │   ├── 7f9a9fde3797_create_refresh_tokens_table.py
 │   │   ├── c4754b85558e_adiciona_tabelas_para_rag.py
+│   │   ├── dabc42b5555f_adiciona_indice_gin_para_busca_textual_.py
 │   │   ├── eea25d8ed71a_add_password_to_users.py
 │   │   └── fd5d6b810c5c_test_schema_detection.py
 │   ├── env.py
@@ -198,19 +228,24 @@ fastapi_crud_revisao/
 │   ├── test_chunk_service.py
 │   ├── test_conversations.py
 │   ├── test_document_service.py
+│   ├── test_document_isolation.py
 │   ├── test_documents.py
 │   ├── test_embedding_service.py
 │   ├── test_ollama_service.py
 │   ├── test_pdf_service.py
 │   ├── test_search_hybrid.py
-│   └── test_security.py
+│   ├── test_security.py
+│   └── test_users_authorization.py
 ├── .dockerignore
 ├── .env.example
+├── .gitattributes
 ├── .gitignore
 ├── alembic.ini
 ├── docker-compose.yml
 ├── Dockerfile
+├── LICENSE
 ├── README.md
+├── requirements-dev.txt
 └── requirements.txt
 ```
 
@@ -235,6 +270,7 @@ fastapi_crud_revisao/
 - **embedding_service.py:** gera os embeddings com o Ollama.
 - **document_service.py:** grava documentos e chunks e executa a busca híbrida (vetorial, textual e RRF).
 - **ai_service.py:** monta a consulta contextualizada, o contexto e as mensagens do RAG.
+- **frontend:** interface em Streamlit que consome a API (login, tarefas, chat e documentos).
 
 ## Endpoints
 
@@ -522,6 +558,10 @@ Os testes usam um PostgreSQL com a extensão pgvector e o banco `Treinamento_tes
 - Melhorias na busca textual e na avaliação da qualidade da recuperação.
 - Processamento assíncrono do upload de documentos (fila Celery).
 - Detecção de documentos duplicados e OCR para PDFs escaneados.
+
+## Licença
+
+Distribuído sob a licença MIT. Veja o arquivo [LICENSE](LICENSE).
 
 ## Objetivo do projeto
 
