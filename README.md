@@ -27,6 +27,7 @@ O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de
 - **Server-Sent Events (SSE)** – transmissão incremental das respostas da IA.
 - **Docker e Docker Compose** – conteinerização e gerenciamento dos serviços.
 - **Streamlit** – interface web (frontend).
+- **MCP (Model Context Protocol)** – servidor com o SDK oficial em Python (`mcp`), que expõe a API como ferramentas para clientes compatíveis.
 - **pytest e GitHub Actions** – testes automatizados e integração contínua.
 
 ## Demonstração
@@ -207,6 +208,9 @@ fastapi_crud_revisao/
 │   │   └── user_service.py
 │   ├── Login.py
 │   └── requirements.txt
+├── mcp_server/
+│   ├── __init__.py
+│   └── server.py
 ├── migrations/
 │   ├── versions/
 │   │   ├── 26a4fb6118ce_create_tasks_table.py
@@ -231,6 +235,7 @@ fastapi_crud_revisao/
 │   ├── test_document_isolation.py
 │   ├── test_documents.py
 │   ├── test_embedding_service.py
+│   ├── test_mcp_server.py
 │   ├── test_ollama_service.py
 │   ├── test_pdf_service.py
 │   ├── test_search_hybrid.py
@@ -246,6 +251,7 @@ fastapi_crud_revisao/
 ├── LICENSE
 ├── README.md
 ├── requirements-dev.txt
+├── requirements-mcp.txt
 └── requirements.txt
 ```
 
@@ -271,6 +277,7 @@ fastapi_crud_revisao/
 - **document_service.py:** grava documentos e chunks e executa a busca híbrida (vetorial, textual e RRF).
 - **ai_service.py:** monta a consulta contextualizada, o contexto e as mensagens do RAG.
 - **frontend:** interface em Streamlit que consome a API (login, tarefas, chat e documentos).
+- **mcp_server:** servidor MCP que expõe tarefas e documentos como ferramentas. É uma camada separada, que só faz chamadas HTTP autenticadas à API e não importa nada de `app/`.
 
 ## Endpoints
 
@@ -514,11 +521,57 @@ python -m streamlit run frontend/Login.py
 
 Após o login, as páginas ficam no menu lateral: **Tarefas**, **Chat com IA** e **Documentos**.
 
+## Servidor MCP
+
+O diretório `mcp_server/` contém um servidor [MCP](https://modelcontextprotocol.io) (Model Context Protocol) que expõe a API como ferramentas. Qualquer cliente MCP compatível pode, por meio dele, consultar e operar as tarefas e listar os documentos do usuário.
+
+O servidor é uma camada separada da API: ele faz login com JWT (`POST /auth/token`), guarda o token em memória e chama os mesmos endpoints REST que o frontend usa. Por isso as regras de autorização da API continuam valendo: cada usuário só enxerga os próprios dados.
+
+### Ferramentas
+
+| Ferramenta | Descrição |
+|---|---|
+| `list_tasks` | Lista as tarefas do usuário autenticado |
+| `create_task` | Cria uma tarefa (título obrigatório, até 200 caracteres; descrição opcional) |
+| `complete_task` | Marca uma tarefa como concluída |
+| `delete_task` | Remove uma tarefa. Só executa com `confirm=True`, depois da confirmação explícita do usuário |
+| `list_documents` | Lista os documentos PDF enviados pelo usuário |
+
+### Configuração
+
+Tudo é definido por variáveis de ambiente, nunca no código:
+
+| Variável | Descrição | Padrão |
+|---|---|---|
+| `API_EMAIL` | E-mail do usuário da API (obrigatória) | – |
+| `API_PASSWORD` | Senha do usuário da API (obrigatória) | – |
+| `API_URL` | Endereço da API | `http://localhost:8001` |
+
+Use um usuário de teste, não a sua conta pessoal. As rotas e o nome do campo de conclusão também podem ser ajustados por variáveis (`API_LOGIN_PATH`, `API_TASKS_PATH`, `API_DOCUMENTS_PATH` e `API_COMPLETED_FIELD`), mas os padrões já correspondem a esta API.
+
+### Como executar e testar
+
+Com a API no ar e a `.venv` ativa:
+
+```powershell
+pip install -r requirements-mcp.txt
+npx @modelcontextprotocol/inspector -e API_EMAIL=usuario@exemplo.com -e API_PASSWORD=sua_senha python mcp_server/server.py
+```
+
+O MCP Inspector abre no navegador. Clique em **Connect**, vá na aba **Tools** e execute as ferramentas manualmente. O `npx` exige o Node.js instalado.
+
+### Comportamento
+
+- Se o token expirar (401), o servidor faz login de novo e repete a chamada uma vez, sem entrar em loop.
+- Recursos de outro usuário respondem `404` na API, e o servidor devolve uma mensagem clara.
+- As entradas são validadas antes de chamar a API (por exemplo, título vazio ou acima de 200 caracteres).
+- A exclusão de tarefas exige confirmação explícita.
+
 ## Testes
 
-O projeto possui testes automatizados com pytest (atualmente 176 testes).
+O projeto possui testes automatizados com pytest (atualmente 192 testes).
 
-Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários).
+Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários) e as ferramentas do servidor MCP (autenticação, renovação do token, validação das entradas e confirmação antes de excluir).
 
 Para executar os testes no ambiente Python local:
 
@@ -531,6 +584,8 @@ Use `python -m pytest` em vez de `pytest`, para que o pacote `app` seja importad
 A cada push, os testes também rodam no GitHub Actions (`.github/workflows/tests.yml`). As dependências de teste ficam em `requirements-dev.txt`.
 
 Os testes usam um PostgreSQL com a extensão pgvector e o banco `Treinamento_test`, no mesmo servidor indicado pela variável `DATABASE_URL`. As tabelas são criadas e removidas pela própria suíte. As chamadas ao Ollama são substituídas por mocks.
+
+Os testes do servidor MCP (`tests/test_mcp_server.py`) simulam a API com `httpx.MockTransport` e não dependem de banco, Docker nem rede.
 
 ## Limitações conhecidas
 
@@ -558,6 +613,8 @@ Os testes usam um PostgreSQL com a extensão pgvector e o banco `Treinamento_tes
 - Melhorias na busca textual e na avaliação da qualidade da recuperação.
 - Processamento assíncrono do upload de documentos (fila Celery).
 - Detecção de documentos duplicados e OCR para PDFs escaneados.
+- Agente de IA que usa as ferramentas da API, com modelo local (Ollama) e alternativa por API.
+- Ferramenta MCP para consultar os documentos (RAG) via `/ai/chat`.
 
 ## Licença
 
