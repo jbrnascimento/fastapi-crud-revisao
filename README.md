@@ -191,6 +191,8 @@ fastapi_crud_revisao/
 │   └── img/
 │       ├── chat.png
 │       ├── documentos.png
+│       ├── mcp-ferramentas.png
+│       ├── mcp-list-tasks.png
 │       └── swagger.png
 ├── frontend/
 │   ├── pages/
@@ -559,6 +561,10 @@ npx @modelcontextprotocol/inspector -e API_EMAIL=usuario@exemplo.com -e API_PASS
 ```
 
 O MCP Inspector abre no navegador. Clique em **Connect**, vá na aba **Tools** e execute as ferramentas manualmente. O `npx` exige o Node.js instalado.
+
+![Ferramentas do servidor MCP no Inspector](docs/img/mcp-ferramentas.png)
+
+![Execução da ferramenta list_tasks](docs/img/mcp-list-tasks.png)
 
 ### Comportamento
 
