@@ -177,8 +177,9 @@ def list_documents() -> list:
 @mcp.tool()
 def ask_documents(question: str) -> dict:
     """Responde a uma pergunta com base nos documentos PDF do usuário (RAG).
-    Pode demorar, porque o modelo roda localmente. Cada pergunta cria uma
-    conversa nova no histórico do usuário."""
+    Envie a pergunta exatamente como o usuário escreveu, sem reformular nem
+    corrigir. Pode demorar, porque o modelo roda localmente. Cada pergunta
+    cria uma conversa nova no histórico do usuário."""
     question = question.strip()
     if not question:
         raise ValueError("A pergunta não pode ser vazia.")

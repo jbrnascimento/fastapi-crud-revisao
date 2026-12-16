@@ -4,7 +4,7 @@
 
 API REST desenvolvida em Python com FastAPI, PostgreSQL e SQLAlchemy assíncrono. O projeto implementa gerenciamento de usuários e tarefas, autenticação JWT com Access Token e Refresh Token, processamento de tarefas em segundo plano com Celery e RabbitMQ, e um assistente de Inteligência Artificial local (Ollama) que responde perguntas com base em documentos PDF enviados pelo usuário (RAG).
 
-O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de dados com Alembic e conteinerização com Docker Compose. Inclui um frontend em Streamlit e testes automatizados executados por integração contínua (GitHub Actions).
+O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de dados com Alembic e conteinerização com Docker Compose. Inclui um frontend em Streamlit, um servidor MCP, um agente de IA que opera a API por tool calling e testes automatizados executados por integração contínua (GitHub Actions).
 
 ## Tecnologias utilizadas
 
@@ -28,6 +28,7 @@ O projeto utiliza uma arquitetura organizada em camadas, migrações de banco de
 - **Docker e Docker Compose** – conteinerização e gerenciamento dos serviços.
 - **Streamlit** – interface web (frontend).
 - **MCP (Model Context Protocol)** – servidor com o SDK oficial em Python (`mcp`), que expõe a API como ferramentas para clientes compatíveis.
+- **Agente de IA** – laço de tool calling com o Ollama (`llama3.2:3b`), que usa o servidor MCP como fonte de ferramentas.
 - **pytest e GitHub Actions** – testes automatizados e integração contínua.
 
 ## Demonstração
@@ -180,6 +181,12 @@ fastapi_crud_revisao/
 │   ├── models.py
 │   ├── schemas.py
 │   └── tasks.py
+├── agent/
+│   ├── __init__.py
+│   ├── __main__.py
+│   ├── core.py
+│   ├── llm.py
+│   └── tools.py
 ├── .github/
 │   └── workflows/
 │       └── tests.yml
@@ -228,6 +235,7 @@ fastapi_crud_revisao/
 │   └── script.py.mako
 ├── tests/
 │   ├── conftest.py
+│   ├── test_agent.py
 │   ├── test_ai_service.py
 │   ├── test_app.py
 │   ├── test_auth.py
@@ -280,6 +288,7 @@ fastapi_crud_revisao/
 - **ai_service.py:** monta a consulta contextualizada, o contexto e as mensagens do RAG.
 - **frontend:** interface em Streamlit que consome a API (login, tarefas, chat e documentos).
 - **mcp_server:** servidor MCP que expõe tarefas e documentos como ferramentas. É uma camada separada, que só faz chamadas HTTP autenticadas à API e não importa nada de `app/`.
+- **agent:** agente de IA que usa o servidor MCP como fonte de ferramentas. O laço do modelo, a validação dos argumentos e a confirmação de ações destrutivas ficam aqui, separados da API.
 
 ## Endpoints
 
@@ -447,6 +456,8 @@ O primeiro modelo gera as respostas do chat e o segundo gera os embeddings usado
 
 Os modelos ficam armazenados no volume persistente `ollama_data`, não sendo necessário baixá-los novamente quando o container for recriado. O primeiro download exige conexão com a internet.
 
+O `docker-compose.yml` define `OLLAMA_KEEP_ALIVE=30m` para o Ollama manter os modelos carregados por 30 minutos. Sem isso, o modelo é descarregado depois de poucos minutos parado, e a pergunta seguinte demora mais de 1 minuto para começar a responder.
+
 ### 6. Verificar os serviços
 
 ```bash
@@ -479,6 +490,7 @@ Com os serviços em execução:
 - Swagger UI: http://localhost:8001/docs
 - ReDoc: http://localhost:8001/redoc
 - Health check: http://localhost:8001/health
+- Ollama (usado pelo agente): http://localhost:11435
 
 ## Como testar o RAG pelo Swagger
 
@@ -577,11 +589,79 @@ O MCP Inspector abre no navegador. Clique em **Connect**, vá na aba **Tools** e
 - Em `ask_documents`, os eventos `token` do SSE são reunidos numa resposta única. Um evento `error`, ou uma resposta que termina sem o evento `done`, vira erro para o cliente.
 - Cada pergunta feita por `ask_documents` cria uma conversa nova no histórico do usuário, como qualquer mensagem enviada ao `/ai/chat`. Como o modelo roda localmente, a resposta pode demorar.
 
+## Agente de IA
+
+O pacote `agent/` é um agente de conversa no terminal que opera a API por meio das ferramentas do servidor MCP. O usuário escreve em linguagem natural ("conclua a tarefa Revisar o README") e o modelo decide quais ferramentas chamar.
+
+O agente é um cliente do servidor MCP da seção anterior: ele inicia `mcp_server/server.py`, descobre as ferramentas na hora e as entrega ao modelo (`llama3.2:3b`, pelo Ollama). Assim nenhuma regra da API é duplicada, e as mesmas ferramentas servem a qualquer outro cliente MCP.
+
+### Como funciona
+
+1. A pergunta do usuário vai ao modelo junto com a lista de ferramentas, com os schemas simplificados, o que ajuda modelos pequenos.
+2. Se o modelo pedir uma ferramenta, o agente valida os argumentos, executa a chamada pelo MCP e devolve o resultado ao modelo.
+3. O laço se repete até o modelo responder em texto ou até o limite de passos.
+
+Salvaguardas:
+
+- **Validação dos argumentos.** Ferramentas inexistentes, argumentos desconhecidos, campos obrigatórios ausentes e tipos errados voltam ao modelo como erro, sem chamar a ferramenta. Conversões óbvias, como `"5"` no lugar de `5`, são feitas pelo agente.
+- **Confirmação do usuário.** O modelo não enxerga o parâmetro `confirm` de `delete_task`. Antes de excluir, o terminal pergunta `[s/N]`, e só uma resposta afirmativa executa a ferramenta. Sem confirmação, a ação é recusada.
+- **Limites.** No máximo 5 passos por pergunta (configurável), resultados longos são cortados e o histórico é aparado para caber no contexto do modelo.
+- **Interface `LLMClient`.** O agente só conhece essa interface. Hoje existe uma implementação (Ollama), e outro provedor pode ser acrescentado sem mexer no laço.
+
+### Como executar
+
+Com a API e o Ollama no ar (`docker compose --env-file .env.docker up -d`), os modelos baixados e a `.venv` ativa:
+
+```powershell
+$env:API_EMAIL = "usuario@exemplo.com"
+$env:API_PASSWORD = "sua_senha"
+python -m agent
+```
+
+Digite `sair` para encerrar. O agente usa as variáveis abaixo:
+
+| Variável | Descrição | Padrão |
+|---|---|---|
+| `API_EMAIL` / `API_PASSWORD` | Usuário da API (obrigatórias; repassadas ao servidor MCP) | – |
+| `API_URL` | Endereço da API | `http://localhost:8001` |
+| `OLLAMA_URL` | Endereço do Ollama | `http://localhost:11435` |
+| `AGENT_MODEL` | Modelo usado pelo agente | `llama3.2:3b` |
+| `AGENT_MAX_STEPS` | Limite de passos por pergunta | `5` |
+| `AGENT_EXCLUDE_TOOLS` | Ferramentas a esconder do modelo, separadas por vírgula (por exemplo, `ask_documents`) | – |
+| `AGENT_DEBUG` | Com `1`, mostra os logs do servidor MCP | – |
+
+O `docker-compose.yml` publica o Ollama em `127.0.0.1:11435`, e não na porta padrão 11434, que costuma estar ocupada quando o Ollama também está instalado no Windows.
+
+### Exemplo
+
+```text
+Você: Crie uma tarefa chamada Revisar o README
+  [ferramenta] create_task({"title": "Revisar o README"})
+  [resultado]  { "title": "Revisar o README", "description": null, "done": false, "id": 10, "user_id": 1 }
+
+Assistente: Você criou uma nova tarefa chamada "Revisar o README".
+
+Você: Exclua a tarefa Revisar o README
+  Confirma executar delete_task com {"task_id": 10}? [s/N] s
+  [ferramenta] delete_task({"task_id": 10, "confirm": true})
+  [resultado]  { "deleted": true, "task_id": 10 }
+
+Assistente: A tarefa "Revisar o README" foi excluída.
+
+Você: Por quantos dias fica suspenso quem devolve um livro com três dias de atraso?
+  [ferramenta] ask_documents({"question": "..."})
+  [resultado]  { "answer": "Um usuário fica suspenso por 6 dias se devolver um livro com 3 dias de atraso." }
+
+Assistente: Um usuário fica suspenso por 6 dias se devolver um livro com 3 dias de atraso.
+```
+
+A última pergunta usa o RAG (seção 7) pela ferramenta `ask_documents`, e por isso é a mais lenta: o modelo é chamado para decidir a ferramenta e, de novo, dentro da API, para responder com base no PDF.
+
 ## Testes
 
-O projeto possui testes automatizados com pytest (atualmente 203 testes).
+O projeto possui testes automatizados com pytest (atualmente 252 testes).
 
-Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários) e as ferramentas do servidor MCP (autenticação, renovação do token, validação das entradas, confirmação antes de excluir e leitura da resposta em SSE).
+Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários) e as ferramentas do servidor MCP (autenticação, renovação do token, validação das entradas, confirmação antes de excluir e leitura da resposta em SSE) e o agente de IA (laço de ferramentas, validação dos argumentos do modelo, confirmação antes de excluir e falhas do Ollama).
 
 Para executar os testes no ambiente Python local:
 
@@ -597,6 +677,8 @@ Os testes usam um PostgreSQL com a extensão pgvector e o banco `Treinamento_tes
 
 Os testes do servidor MCP (`tests/test_mcp_server.py`) simulam a API com `httpx.MockTransport` e não dependem de banco, Docker nem rede.
 
+Os testes do agente (`tests/test_agent.py`) usam um modelo falso e não precisam do Ollama. Os que verificam a descoberta das ferramentas iniciam o servidor MCP real como subprocesso, sem acessar a API.
+
 ## Limitações conhecidas
 
 - **Busca textual com poucos resultados.** A busca textual exige que todos os termos da pergunta estejam presentes no trecho. Em uma avaliação manual com 8 perguntas sobre um único documento de exemplo (66 chunks), ela retornou vazio em 6 delas. Nessa avaliação, o trecho esperado ficou em primeiro lugar no resultado final em todas as 8 perguntas, porque a busca vetorial o localizou. Não é um benchmark: foram poucas perguntas, de um único documento.
@@ -606,6 +688,8 @@ Os testes do servidor MCP (`tests/test_mcp_server.py`) simulam a API com `httpx.
 - **Upload síncrono.** A extração, o chunking e os embeddings (gerados um chunk por vez) ocorrem dentro da própria requisição, sem fila. Arquivos grandes demoram mais, e o limite é de 10 MB.
 - **Somente PDFs com texto.** PDFs escaneados (apenas imagem) não são suportados, pois não há OCR.
 - **Documentos duplicados.** O upload não verifica se o mesmo arquivo já foi enviado.
+- **Agente com modelo pequeno.** O `llama3.2:3b` roda sem GPU e comete erros que um modelo maior evitaria. Em um teste, ele reescreveu a pergunta do usuário com erros de grafia ao chamar `ask_documents` (a busca vetorial ainda encontrou o trecho certo) e, depois de criar ou concluir uma tarefa, mostrou a lista de tarefas a partir do histórico da conversa, sem consultar a API de novo. A validação dos argumentos e a confirmação antes de excluir existem porque não dá para confiar no modelo nesses pontos.
+- **Modelo descarregado.** Com `OLLAMA_KEEP_ALIVE=30m`, o Ollama descarrega os modelos depois de 30 minutos sem uso, e a pergunta seguinte leva mais de 1 minuto. Com o modelo carregado, uma pergunta ao `/ai/chat` levou cerca de 16 s na máquina de desenvolvimento (16 GB de RAM, sem GPU).
 
 ## Considerações sobre segurança
 
@@ -623,7 +707,8 @@ Os testes do servidor MCP (`tests/test_mcp_server.py`) simulam a API com `httpx.
 - Melhorias na busca textual e na avaliação da qualidade da recuperação.
 - Processamento assíncrono do upload de documentos (fila Celery).
 - Detecção de documentos duplicados e OCR para PDFs escaneados.
-- Agente de IA que usa as ferramentas da API, com modelo local (Ollama) e alternativa por API.
+- Segunda implementação do `LLMClient` (uma API paga) e comparação com o modelo local.
+- Respostas do agente em streaming.
 
 ## Licença
 
@@ -631,4 +716,4 @@ Distribuído sob a licença MIT. Veja o arquivo [LICENSE](LICENSE).
 
 ## Objetivo do projeto
 
-Projeto desenvolvido para consolidar e demonstrar conhecimentos em desenvolvimento de APIs REST com Python, arquitetura em camadas, programação assíncrona, persistência de dados, autenticação, processamento distribuído de tarefas e integração com Inteligência Artificial executada localmente, incluindo recuperação de informação em documentos (RAG) com busca híbrida.
+Projeto desenvolvido para consolidar e demonstrar conhecimentos em desenvolvimento de APIs REST com Python, arquitetura em camadas, programação assíncrona, persistência de dados, autenticação, processamento distribuído de tarefas e integração com Inteligência Artificial executada localmente, incluindo recuperação de informação em documentos (RAG) com busca híbrida, e um servidor MCP e um agente de IA que operam a API por tool calling.
