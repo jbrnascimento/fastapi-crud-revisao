@@ -4,6 +4,7 @@ Camada separada da API: só faz chamadas HTTP autenticadas (JWT).
 Rodar (transporte stdio):  python mcp_server/server.py
 Testar de forma interativa: mcp dev mcp_server/server.py
 """
+import json
 import os
 
 import httpx
@@ -18,7 +19,12 @@ LOGIN_PATH = os.getenv("API_LOGIN_PATH", "/auth/token")
 LOGIN_AS_FORM = os.getenv("API_LOGIN_AS_FORM", "true").lower() == "true"
 TASKS_PATH = os.getenv("API_TASKS_PATH", "/tasks")
 DOCUMENTS_PATH = os.getenv("API_DOCUMENTS_PATH", "/documents")
+CHAT_PATH = os.getenv("API_CHAT_PATH", "/ai/chat")
 COMPLETED_FIELD = os.getenv("API_COMPLETED_FIELD", "done")
+
+# O modelo roda localmente (CPU), então a resposta do chat pode demorar.
+CHAT_TIMEOUT = float(os.getenv("API_CHAT_TIMEOUT", "180"))
+MAX_QUESTION_LENGTH = 4000  # mesmo limite do AIChatRequest da API
 
 mcp = FastMCP("tarefas")
 
@@ -58,6 +64,76 @@ def _request(method: str, path: str, **kwargs):
         return resp.json() if resp.content else {"ok": True}
 
 
+# ---------- SSE (usado pela ferramenta ask_documents) ----------
+
+def _iter_sse(lines):
+    """Converte linhas de um stream SSE em tuplas (evento, dados)."""
+    event, data = "message", []
+    for line in lines:
+        if line == "":  # linha em branco fecha o evento
+            if data:
+                yield event, "\n".join(data)
+            event, data = "message", []
+        elif line.startswith(":"):  # comentário
+            continue
+        elif line.startswith("event:"):
+            event = line[len("event:"):].strip()
+        elif line.startswith("data:"):
+            value = line[len("data:"):]
+            data.append(value[1:] if value.startswith(" ") else value)
+    if data:
+        yield event, "\n".join(data)
+
+
+def _event_text(data: str) -> str:
+    """Decodifica o dado de um evento. A API envia cada dado como string JSON
+    (json.dumps); se não for JSON, devolve o texto como veio."""
+    try:
+        parsed = json.loads(data)
+    except ValueError:
+        return data
+    return parsed if isinstance(parsed, str) else data
+
+
+def _collect_answer(lines) -> str:
+    """Junta os eventos 'token' numa resposta só, até o evento 'done'."""
+    parts, finished = [], False
+    for event, data in _iter_sse(lines):
+        if event == "token":
+            parts.append(_event_text(data))
+        elif event == "error":
+            raise RuntimeError(
+                f"A API informou um erro ao gerar a resposta: {_event_text(data)}"
+            )
+        elif event == "done":
+            finished = True
+            break
+    if not finished:
+        raise RuntimeError("A resposta da API terminou antes do esperado (sem o evento 'done').")
+    answer = "".join(parts).strip()
+    if not answer:
+        raise RuntimeError("A API não devolveu nenhuma resposta.")
+    return answer
+
+
+def _chat(payload: dict) -> str:
+    """POST autenticado em /ai/chat, lendo a resposta em streaming (SSE)."""
+    timeout = httpx.Timeout(CHAT_TIMEOUT, connect=10)
+    with httpx.Client(timeout=timeout) as client:
+        token = _token or _login(client)
+        for attempt in range(2):
+            with client.stream("POST", f"{API_URL}{CHAT_PATH}", json=payload,
+                               headers={"Authorization": f"Bearer {token}"}) as resp:
+                if resp.status_code == 401 and attempt == 0:
+                    token = _login(client)
+                    continue
+                resp.raise_for_status()
+                return _collect_answer(resp.iter_lines())
+    raise RuntimeError("Não foi possível autenticar na API.")  # inalcançável na prática
+
+
+# ---------- ferramentas ----------
+
 @mcp.tool()
 def list_tasks() -> list:
     """Lista as tarefas do usuário autenticado."""
@@ -96,6 +172,19 @@ def delete_task(task_id: int, confirm: bool = False) -> dict:
 def list_documents() -> list:
     """Lista os documentos enviados pelo usuário (base do RAG)."""
     return _request("GET", DOCUMENTS_PATH)
+
+
+@mcp.tool()
+def ask_documents(question: str) -> dict:
+    """Responde a uma pergunta com base nos documentos PDF do usuário (RAG).
+    Pode demorar, porque o modelo roda localmente. Cada pergunta cria uma
+    conversa nova no histórico do usuário."""
+    question = question.strip()
+    if not question:
+        raise ValueError("A pergunta não pode ser vazia.")
+    if len(question) > MAX_QUESTION_LENGTH:
+        raise ValueError(f"A pergunta deve ter no máximo {MAX_QUESTION_LENGTH} caracteres.")
+    return {"answer": _chat({"message": question})}
 
 
 if __name__ == "__main__":

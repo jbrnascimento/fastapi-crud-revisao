@@ -525,7 +525,7 @@ Após o login, as páginas ficam no menu lateral: **Tarefas**, **Chat com IA** e
 
 ## Servidor MCP
 
-O diretório `mcp_server/` contém um servidor [MCP](https://modelcontextprotocol.io) (Model Context Protocol) que expõe a API como ferramentas. Qualquer cliente MCP compatível pode, por meio dele, consultar e operar as tarefas e listar os documentos do usuário.
+O diretório `mcp_server/` contém um servidor [MCP](https://modelcontextprotocol.io) (Model Context Protocol) que expõe a API como ferramentas. Qualquer cliente MCP compatível pode, por meio dele, consultar e operar as tarefas, listar os documentos do usuário e fazer perguntas sobre eles (RAG).
 
 O servidor é uma camada separada da API: ele faz login com JWT (`POST /auth/token`), guarda o token em memória e chama os mesmos endpoints REST que o frontend usa. Por isso as regras de autorização da API continuam valendo: cada usuário só enxerga os próprios dados.
 
@@ -538,6 +538,7 @@ O servidor é uma camada separada da API: ele faz login com JWT (`POST /auth/tok
 | `complete_task` | Marca uma tarefa como concluída |
 | `delete_task` | Remove uma tarefa. Só executa com `confirm=True`, depois da confirmação explícita do usuário |
 | `list_documents` | Lista os documentos PDF enviados pelo usuário |
+| `ask_documents` | Responde a uma pergunta com base nos documentos do usuário (RAG). Chama `POST /ai/chat`, lê a resposta em streaming (SSE) e devolve o texto completo |
 
 ### Configuração
 
@@ -548,8 +549,9 @@ Tudo é definido por variáveis de ambiente, nunca no código:
 | `API_EMAIL` | E-mail do usuário da API (obrigatória) | – |
 | `API_PASSWORD` | Senha do usuário da API (obrigatória) | – |
 | `API_URL` | Endereço da API | `http://localhost:8001` |
+| `API_CHAT_TIMEOUT` | Tempo máximo de espera, em segundos, pela resposta do chat | `180` |
 
-Use um usuário de teste, não a sua conta pessoal. As rotas e o nome do campo de conclusão também podem ser ajustados por variáveis (`API_LOGIN_PATH`, `API_TASKS_PATH`, `API_DOCUMENTS_PATH` e `API_COMPLETED_FIELD`), mas os padrões já correspondem a esta API.
+Use um usuário de teste, não a sua conta pessoal. As rotas e o nome do campo de conclusão também podem ser ajustados por variáveis (`API_LOGIN_PATH`, `API_TASKS_PATH`, `API_DOCUMENTS_PATH`, `API_CHAT_PATH` e `API_COMPLETED_FIELD`), mas os padrões já correspondem a esta API.
 
 ### Como executar e testar
 
@@ -572,12 +574,14 @@ O MCP Inspector abre no navegador. Clique em **Connect**, vá na aba **Tools** e
 - Recursos de outro usuário respondem `404` na API, e o servidor devolve uma mensagem clara.
 - As entradas são validadas antes de chamar a API (por exemplo, título vazio ou acima de 200 caracteres).
 - A exclusão de tarefas exige confirmação explícita.
+- Em `ask_documents`, os eventos `token` do SSE são reunidos numa resposta única. Um evento `error`, ou uma resposta que termina sem o evento `done`, vira erro para o cliente.
+- Cada pergunta feita por `ask_documents` cria uma conversa nova no histórico do usuário, como qualquer mensagem enviada ao `/ai/chat`. Como o modelo roda localmente, a resposta pode demorar.
 
 ## Testes
 
-O projeto possui testes automatizados com pytest (atualmente 192 testes).
+O projeto possui testes automatizados com pytest (atualmente 203 testes).
 
-Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários) e as ferramentas do servidor MCP (autenticação, renovação do token, validação das entradas e confirmação antes de excluir).
+Eles abrangem as funcionalidades da API, autenticação, segurança, comunicação com o Ollama, transmissão SSE, upload e processamento de PDF, chunking, embeddings e a busca híbrida (ramo vetorial, ramo textual, combinação RRF e isolamento entre usuários) e as ferramentas do servidor MCP (autenticação, renovação do token, validação das entradas, confirmação antes de excluir e leitura da resposta em SSE).
 
 Para executar os testes no ambiente Python local:
 
@@ -620,7 +624,6 @@ Os testes do servidor MCP (`tests/test_mcp_server.py`) simulam a API com `httpx.
 - Processamento assíncrono do upload de documentos (fila Celery).
 - Detecção de documentos duplicados e OCR para PDFs escaneados.
 - Agente de IA que usa as ferramentas da API, com modelo local (Ollama) e alternativa por API.
-- Ferramenta MCP para consultar os documentos (RAG) via `/ai/chat`.
 
 ## Licença
 

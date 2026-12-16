@@ -195,3 +195,94 @@ def test_list_documents(api):
 
     assert server.list_documents() == documentos
     assert api.resource_calls[0].url.path == "/documents"
+
+
+# ---------- ask_documents (RAG via SSE) ----------
+
+def sse(*eventos):
+    """Monta um corpo SSE a partir de pares (evento, dados)."""
+    corpo = "".join(f"event: {nome}\ndata: {dados}\n\n" for nome, dados in eventos)
+    return httpx.Response(
+        200, content=corpo.encode(), headers={"content-type": "text/event-stream"}
+    )
+
+
+def test_ask_documents_junta_os_tokens_em_uma_resposta(api):
+    api.responder = lambda request: sse(
+        ("token", "O usuário "), ("token", "fica suspenso "), ("token", "por 6 dias."), ("done", "")
+    )
+
+    resultado = server.ask_documents("Por quantos dias fica suspenso?")
+
+    assert resultado == {"answer": "O usuário fica suspenso por 6 dias."}
+
+
+def test_ask_documents_le_o_formato_real_da_api(api):
+    # A API envia cada dado como string JSON (json.dumps com ensure_ascii=False).
+    api.responder = lambda request: sse(
+        ("token", json.dumps("Ele fica ", ensure_ascii=False)),
+        ("token", json.dumps('suspenso "6 dias"\nsem erro: ação.', ensure_ascii=False)),
+        ("done", json.dumps("12")),
+    )
+
+    resultado = server.ask_documents("Quantos dias?")
+
+    assert resultado == {"answer": 'Ele fica suspenso "6 dias"\nsem erro: ação.'}
+
+
+def test_ask_documents_envia_a_pergunta_autenticada_para_o_chat(api):
+    api.responder = lambda request: sse(("token", "ok"), ("done", ""))
+
+    server.ask_documents("  Qual é a regra?  ")
+
+    chamada = api.resource_calls[0]
+    assert chamada.method == "POST"
+    assert chamada.url.path == "/ai/chat"
+    assert chamada.headers["authorization"] == "Bearer token-1"
+    assert json.loads(chamada.content) == {"message": "Qual é a regra?"}
+
+
+def test_ask_documents_evento_de_erro_vira_excecao(api):
+    api.responder = lambda request: sse(("token", "parcial"), ("error", "Ollama indisponível"))
+
+    with pytest.raises(RuntimeError, match="Ollama indisponível"):
+        server.ask_documents("Qualquer pergunta")
+
+
+def test_ask_documents_sem_evento_done_e_resposta_incompleta(api):
+    api.responder = lambda request: sse(("token", "texto cortado"))
+
+    with pytest.raises(RuntimeError, match="done"):
+        server.ask_documents("Qualquer pergunta")
+
+
+def test_ask_documents_resposta_vazia_levanta_erro(api):
+    api.responder = lambda request: sse(("done", ""))
+
+    with pytest.raises(RuntimeError, match="nenhuma resposta"):
+        server.ask_documents("Qualquer pergunta")
+
+
+@pytest.mark.parametrize("pergunta", ["", "   ", "x" * 4001])
+def test_ask_documents_rejeita_pergunta_invalida_sem_chamar_a_api(api, pergunta):
+    with pytest.raises(ValueError):
+        server.ask_documents(pergunta)
+
+    assert api.calls == []
+
+
+def test_ask_documents_token_expirado_refaz_login(api):
+    respostas = iter([httpx.Response(401), sse(("token", "ok"), ("done", ""))])
+    api.responder = lambda request: next(respostas)
+
+    assert server.ask_documents("Pergunta") == {"answer": "ok"}
+
+    assert len(api.logins) == 2
+    assert api.resource_calls[1].headers["authorization"] == "Bearer token-2"
+
+
+def test_ask_documents_erro_http_da_api_e_propagado(api):
+    api.responder = lambda request: httpx.Response(502)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        server.ask_documents("Pergunta")
